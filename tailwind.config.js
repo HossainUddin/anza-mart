@@ -1,53 +1,43 @@
 /** @type {import('tailwindcss').Config} */
+/* Colours are driven by CSS variables so Settings > Theme hex codes repaint
+   the whole UI. Legacy class names (navy/gold/slate) map onto theme roles. */
+const v = (role) => `rgb(var(--theme-${role}-rgb) / <alpha-value>)`;
 module.exports = {
-  content: [
-    "./index.html",
-    "./script.js",
-    "./src/**/*.{html,js}"
-  ],
+  content: ["./index.html", "./script.js", "./src/**/*.{html,js}"],
   theme: {
     extend: {
       colors: {
         navy: {
-          950: '#070B14', // bg-deep
-          900: '#0B1120', // bg-main
-          850: '#0E1626',
-          800: '#0F172A', // Deep Midnight Navy base
-          700: '#152037', // bg-card
-          600: '#1E293B', // bg-elevated
-          500: '#25334D',
-          400: '#334155',
-          border: 'rgba(148, 163, 184, 0.15)',
+          950: v('background'), 900: v('background'), 850: v('surface'),
+          800: v('surface'), 700: v('background'), 600: v('surface'),
+          500: v('border'), 400: v('muted'),
+          border: 'rgb(var(--theme-border-rgb) / 0.85)',
         },
         gold: {
-          100: '#FDF9EE',
-          200: '#F6E7B8',
-          300: '#EED482',
-          400: '#E5C158',
-          500: '#D4AF37', // Champagne Gold primary
-          600: '#DFB15B', // Gold hover
-          700: '#B89228',
-          800: '#A37F1B',
-          dim: 'rgba(212, 175, 55, 0.15)',
-          border: 'rgba(212, 175, 55, 0.35)',
-          cardBorder: 'rgba(212, 175, 55, 0.2)',
+          100: v('text'), 200: v('text'), 300: v('primary'), 400: v('accent'),
+          500: v('primary'), 600: v('accent'), 700: v('gold'), 800: v('gold'),
+          dim: 'rgb(var(--theme-primary-rgb) / 0.12)',
+          border: 'rgb(var(--theme-gold-rgb) / 0.55)',
+          cardBorder: 'rgb(var(--theme-border-rgb) / 0.9)',
+          primary: v('primary'),
+        },
+        slate: {
+          100: v('text'), 200: v('text'), 300: v('text'), 400: v('muted'),
+          500: v('muted'), 600: v('muted'), 700: v('text'), 800: v('text'),
         }
       },
       fontFamily: {
         sans: ['"Plus Jakarta Sans"', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'sans-serif'],
-        serif: ['"Playfair Display"', 'serif'],
+        serif: ['"Playfair Display"', 'Georgia', 'serif'],
       },
       boxShadow: {
-        'gold-sm': '0 4px 14px rgba(212, 175, 55, 0.35)',
-        'gold-md': '0 6px 20px rgba(212, 175, 55, 0.5)',
-        'gold-glow': '0 0 25px rgba(212, 175, 55, 0.25)',
-        'card': '0 8px 24px rgba(0, 0, 0, 0.45)',
-        'modal': '0 16px 40px rgba(0, 0, 0, 0.6), 0 0 25px rgba(212, 175, 55, 0.25)',
+        'gold-sm': '0 4px 14px rgb(var(--theme-primary-rgb) / 0.30)',
+        'gold-md': '0 8px 22px rgb(var(--theme-primary-rgb) / 0.38)',
+        'gold-glow': '0 0 25px rgb(var(--theme-gold-rgb) / 0.30)',
+        'card': '0 6px 24px rgb(var(--theme-text-rgb) / 0.10)',
+        'modal': '0 20px 48px rgb(var(--theme-text-rgb) / 0.28)',
       },
-      borderRadius: {
-        'card': '12px',
-        'badge': '9999px',
-      }
+      borderRadius: { 'card': '16px', 'badge': '9999px' }
     },
   },
   plugins: [],

@@ -1,11 +1,82 @@
 /**
- * =========================================================================
- * ANZA MART - Luxury Product Management & Order Memo System
- * Operating in Bangladesh (BDT ৳)
- * Migrated to Tailwind CSS
- * Google Apps Script API & Google Sheets Integration
- * =========================================================================
+ * ANZA MART - Product Management & Order Memo System (Bangladesh, BDT)
+ * Backend: Firebase Auth + Cloud Firestore. Theme: CSS variables (Settings > Theme).
  */
+import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+import {
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
+  createUserWithEmailAndPassword, sendPasswordResetEmail,
+  EmailAuthProvider, reauthenticateWithCredential, updatePassword
+} from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+import {
+  getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
+  writeBatch, runTransaction, serverTimestamp
+} from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA5nrAdpvUR1lEzn_BgLjsENtY67yCfOiQ",
+  authDomain: "anza-mart.firebaseapp.com",
+  projectId: "anza-mart",
+  storageBucket: "anza-mart.firebasestorage.app",
+  messagingSenderId: "48465309910",
+  appId: "1:48465309910:web:85a7f8b98d7c34729b5977"
+};
+const fbApp = initializeApp(firebaseConfig);
+const auth = getAuth(fbApp);
+const db = getFirestore(fbApp);
+
+/* Default theme: colours from the AnZa Mart Facebook page. */
+const DEFAULT_THEME = {
+  background: '#F3EFE6', surface: '#EFE6D6', primary: '#2F7A6D', accent: '#E4574D',
+  gold: '#C6A15B', text: '#4A3428', muted: '#7A6A5C', border: '#D8CFC0'
+};
+const THEME_ROLES = Object.keys(DEFAULT_THEME);
+
+/* Light/dark mode (per-device, localStorage 'anza_mode').
+   The Settings hex theme is the LIGHT palette. Dark mode overrides only
+   background/surface/text/muted/border with a deep warm-brown palette and
+   keeps primary/accent/gold from the hex theme, so brand colours survive. */
+const DARK_OVERRIDES = {
+  background: '#1D1510', surface: '#2A1F17', text: '#F5EFE3',
+  muted: '#CDBCA6', border: '#4C3A2C'
+};
+function getMode() {
+  try { return localStorage.getItem('anza_mode') === 'dark' ? 'dark' : 'light'; }
+  catch (e) { return document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light'; }
+}
+function syncModeButtons() {
+  const dark = getMode() === 'dark';
+  document.querySelectorAll('.mode-toggle-btn').forEach(btn => {
+    btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+    btn.title = dark ? 'Light mode' : 'Dark mode';
+    btn.setAttribute('aria-pressed', String(dark));
+  });
+}
+
+function normalizeHex(v) {
+  if (!v) return null;
+  let h = String(v).trim();
+  if (!h.startsWith('#')) h = '#' + h;
+  if (/^#[0-9a-fA-F]{3}$/.test(h)) h = '#' + h.slice(1).split('').map(c => c + c).join('');
+  return /^#[0-9a-fA-F]{6}$/.test(h) ? h.toUpperCase() : null;
+}
+function hexToRgbTriplet(hex) {
+  const h = normalizeHex(hex) || '#000000';
+  return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(' ');
+}
+function applyTheme(theme) {
+  const t = Object.assign({}, DEFAULT_THEME, theme || {});
+  const root = document.documentElement;
+  const dark = getMode() === 'dark';
+  root.dataset.mode = dark ? 'dark' : 'light';
+  THEME_ROLES.forEach(role => {
+    const hex = (dark && DARK_OVERRIDES[role]) ? DARK_OVERRIDES[role]
+      : (normalizeHex(t[role]) || DEFAULT_THEME[role]);
+    root.style.setProperty(`--theme-${role}`, hex);
+    root.style.setProperty(`--theme-${role}-rgb`, hexToRgbTriplet(hex));
+  });
+  return t;
+}
 
 (function () {
   'use strict';
@@ -17,7 +88,7 @@
     memos: [],
     teamMembers: [],
     settings: {
-      apiUrl: 'https://script.google.com/macros/s/AKfycbxJyen7LVudk_XdQBVnNZuqWeG-PZnNzZK2hW0zn5ItYWN_suEnLgPDpzFL2aTGVWY/exec',
+      theme: Object.assign({}, DEFAULT_THEME),
       shop_name: 'ANZA MART',
       shop_logo: '',
       shop_tagline: 'Luxury & Lifestyle Management',
@@ -149,253 +220,176 @@
     }
   };
 
-  // Seed Fallback Data (used when backend is not yet deployed or in initial state)
-  const SEED_DATA = {
-    categories: [
-      { id: 'CAT-1', name: 'Luxury Perfumes', description: 'Extrait de parfum & artisanal attars' },
-      { id: 'CAT-2', name: 'Leather Goods', description: 'Handcrafted wallets, cardholders & belts' },
-      { id: 'CAT-3', name: 'Accessories', description: 'Luxury timepieces & gold-plated cuff wear' },
-      { id: 'CAT-4', name: 'Signature Apparel', description: 'Tailored jackets & minimalist polos' }
-    ],
-    products: [
-      {
-        id: 'PROD-101',
-        name: 'Oud Royale Extrait de Parfum (50ml)',
-        category: 'Luxury Perfumes',
-        imageUrl: 'https://images.unsplash.com/photo-1594035910387-fea47794261f?w=600&auto=format&fit=crop&q=80',
-        purchasePrice: 1200,
-        packagingCost: 80,
-        sellingPrice: 2450,
-        stock: 28,
-        createdAt: new Date().toISOString()
-      },
-      {
-        id: 'PROD-102',
-        name: 'Imperial Noir Velvet Attar (12ml)',
-        category: 'Luxury Perfumes',
-        imageUrl: 'https://images.unsplash.com/photo-1547887537-6158d64c35b3?w=600&auto=format&fit=crop&q=80',
-        purchasePrice: 650,
-        packagingCost: 50,
-        sellingPrice: 1450,
-        stock: 45,
-        createdAt: new Date().toISOString()
-      },
-      {
-        id: 'PROD-103',
-        name: 'Signature Full-Grain Leather Cardholder',
-        category: 'Leather Goods',
-        imageUrl: 'https://images.unsplash.com/photo-1627123424574-724758594e93?w=600&auto=format&fit=crop&q=80',
-        purchasePrice: 450,
-        packagingCost: 60,
-        sellingPrice: 1150,
-        stock: 18,
-        createdAt: new Date().toISOString()
-      },
-      {
-        id: 'PROD-104',
-        name: 'Minimalist Champagne Gold Chrono Watch',
-        category: 'Accessories',
-        imageUrl: 'https://images.unsplash.com/photo-1524805444758-089113d48a6d?w=600&auto=format&fit=crop&q=80',
-        purchasePrice: 1800,
-        packagingCost: 120,
-        sellingPrice: 3850,
-        stock: 12,
-        createdAt: new Date().toISOString()
-      }
-    ],
-    memos: [
-      {
-        memoId: 'AM-261012-1082',
-        date: '2026-10-12 18:30:00',
-        customerName: 'Zubair Al Mahmud',
-        customerPhone: '01712345678',
-        deliveryAddress: 'House 14, Road 7, Dhanmondi, Dhaka',
-        deliveryZone: 'Inside Dhaka',
-        deliveryCharge: 60,
-        discount: 0,
-        subtotal: 3900,
-        grandTotal: 3960,
-        orderCost: 1980,
-        orderProfit: 1920,
-        status: 'Delivered',
-        createdBy: 'ANZA MART Admin',
-        items: [
-          { productId: 'PROD-101', productName: 'Oud Royale Extrait de Parfum (50ml)', unitPrice: 2450, quantity: 1, totalPrice: 2450, unitCost: 1280 },
-          { productId: 'PROD-102', productName: 'Imperial Noir Velvet Attar (12ml)', unitPrice: 1450, quantity: 1, totalPrice: 1450, unitCost: 700 }
-        ]
-      },
-      {
-        memoId: 'AM-261012-1094',
-        date: '2026-10-12 21:15:00',
-        customerName: 'Nusrat Jahan',
-        customerPhone: '01898765432',
-        deliveryAddress: 'Nasirabad Housing Society, Chattogram',
-        deliveryZone: 'Outside Dhaka',
-        deliveryCharge: 130,
-        discount: 100,
-        subtotal: 3850,
-        grandTotal: 3880,
-        orderCost: 1920,
-        orderProfit: 1830,
-        status: 'Confirmed',
-        createdBy: 'Sales Staff',
-        items: [
-          { productId: 'PROD-104', productName: 'Minimalist Champagne Gold Chrono Watch', unitPrice: 3850, quantity: 1, totalPrice: 3850, unitCost: 1920 }
-        ]
-      }
-    ],
-    teamMembers: [
-      { id: 'USER-1', name: 'ANZA MART Admin', email: 'admin@anzamart.com', role: 'admin', status: 'active', createdAt: '2026-10-01' },
-      { id: 'USER-2', name: 'Sales Staff', email: 'staff@anzamart.com', role: 'staff', status: 'active', createdAt: '2026-10-05' }
-    ]
-  };
-
   /**
    * Safe Local Cache Helpers
    */
   const Storage = {
     load() {
       try {
-        const storedSettings = localStorage.getItem('anza_settings') || localStorage.getItem('ravo_settings');
-        if (storedSettings) AppState.settings = Object.assign({}, AppState.settings, JSON.parse(storedSettings));
-
-        // Auto-migrate legacy brand names and prefix if present in local storage
-        if (AppState.settings.shop_name === 'RAVO HOUSE' || !AppState.settings.shop_name) {
-          AppState.settings.shop_name = 'ANZA MART';
+        // Clear every legacy session/data key: auth now comes only from Firebase.
+        ['anza_auth_user', 'ravo_auth_user', 'anza_products', 'ravo_products',
+         'anza_categories', 'ravo_categories', 'anza_memos', 'ravo_memos',
+         'anza_team', 'ravo_team'].forEach(k => {
+          localStorage.removeItem(k); sessionStorage.removeItem(k);
+        });
+        const stored = localStorage.getItem('anza_settings');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          Object.keys(AppState.settings).forEach(k => {
+            if (parsed[k] !== undefined) AppState.settings[k] = parsed[k];
+          });
         }
-        if (AppState.settings.memo_prefix === 'RH' || !AppState.settings.memo_prefix) {
-          AppState.settings.memo_prefix = 'AM';
+        const storedTheme = localStorage.getItem('anza_theme');
+        if (storedTheme) {
+          AppState.settings.theme = Object.assign({}, DEFAULT_THEME, JSON.parse(storedTheme));
         }
-        if (AppState.settings.invoice_footer_note && AppState.settings.invoice_footer_note.includes('RAVO HOUSE')) {
-          AppState.settings.invoice_footer_note = AppState.settings.invoice_footer_note.replace(/RAVO HOUSE/g, 'ANZA MART');
-        }
-
-        if (!AppState.settings.apiUrl) {
-          AppState.settings.apiUrl = 'https://script.google.com/macros/s/AKfycbxJyen7LVudk_XdQBVnNZuqWeG-PZnNzZK2hW0zn5ItYWN_suEnLgPDpzFL2aTGVWY/exec';
-        }
-
-        const storedAuth = sessionStorage.getItem('anza_auth_user') || localStorage.getItem('anza_auth_user') ||
-                           sessionStorage.getItem('ravo_auth_user') || localStorage.getItem('ravo_auth_user');
-        if (storedAuth) {
-          try {
-            AppState.currentUser = JSON.parse(storedAuth);
-            if (AppState.currentUser && AppState.currentUser.name === 'RAVO HOUSE Admin') {
-              AppState.currentUser.name = 'ANZA MART Admin';
-            }
-          } catch (e) {
-            AppState.currentUser = null;
-          }
-        } else {
-          AppState.currentUser = null;
-        }
-
-        if (AppState.currentUser) {
-          const storedProducts = localStorage.getItem('anza_products') || localStorage.getItem('ravo_products');
-          if (storedProducts) AppState.products = JSON.parse(storedProducts);
-          else AppState.products = [...SEED_DATA.products];
-
-          const storedCategories = localStorage.getItem('anza_categories') || localStorage.getItem('ravo_categories');
-          if (storedCategories) AppState.categories = JSON.parse(storedCategories);
-          else AppState.categories = [...SEED_DATA.categories];
-
-          const storedMemos = localStorage.getItem('anza_memos') || localStorage.getItem('ravo_memos');
-          if (storedMemos) AppState.memos = JSON.parse(storedMemos);
-          else AppState.memos = [...SEED_DATA.memos];
-
-          const storedTeam = localStorage.getItem('anza_team') || localStorage.getItem('ravo_team');
-          if (storedTeam) AppState.teamMembers = JSON.parse(storedTeam);
-          else AppState.teamMembers = [...SEED_DATA.teamMembers];
-
-          if (AppState.currentUser.role === 'staff') {
-            AppState.products = AppState.products.map(p => ({ ...p, purchasePrice: 0, packagingCost: 0 }));
-            AppState.memos = AppState.memos.map(m => ({ ...m, orderCost: 0, orderProfit: 0 }));
-            AppState.teamMembers = [];
-          }
-        } else {
-          AppState.products = [];
-          AppState.categories = [];
-          AppState.memos = [];
-          AppState.teamMembers = [];
-        }
-      } catch (e) {
-        console.warn('Storage load error:', e);
-      }
+        if (AppState.settings.shop_name === 'RAVO HOUSE' || !AppState.settings.shop_name) AppState.settings.shop_name = 'ANZA MART';
+        if (AppState.settings.memo_prefix === 'RH' || !AppState.settings.memo_prefix) AppState.settings.memo_prefix = 'AM';
+        AppState.currentUser = null;
+        AppState.products = []; AppState.categories = [];
+        AppState.memos = []; AppState.teamMembers = [];
+      } catch (e) { console.warn('Storage load error:', e); }
+      applyTheme(AppState.settings.theme);
     },
     save() {
       try {
-        localStorage.setItem('anza_settings', JSON.stringify(AppState.settings));
-        if (AppState.currentUser) {
-          localStorage.setItem('anza_products', JSON.stringify(AppState.products));
-          localStorage.setItem('anza_categories', JSON.stringify(AppState.categories));
-          localStorage.setItem('anza_memos', JSON.stringify(AppState.memos));
-          localStorage.setItem('anza_team', JSON.stringify(AppState.teamMembers));
-        }
-      } catch (e) {
-        console.warn('Storage save error:', e);
-      }
+        const safe = Object.assign({}, AppState.settings);
+        localStorage.setItem('anza_settings', JSON.stringify(safe));
+        localStorage.setItem('anza_theme', JSON.stringify(AppState.settings.theme || DEFAULT_THEME));
+      } catch (e) { console.warn('Storage save error:', e); }
     }
   };
 
-  /**
-   * API Communications with Google Apps Script
-   */
-  const API = {
-    async call(payload, method = 'POST') {
-      const url = AppState.settings.apiUrl ? AppState.settings.apiUrl.trim() : '';
-
-      if (!url) {
-        throw new Error('Google Apps Script URL is not configured. Go to Settings to enter your Web App URL.');
-      }
-
-      // Attach session authorization tokens
-      if (AppState.currentUser) {
-        payload.token = payload.token || AppState.currentUser.token;
-        payload.role = payload.role || AppState.currentUser.role;
-        payload.userId = payload.userId || AppState.currentUser.id;
-      }
-
-      try {
-        let fetchUrl = url;
-        let options = {};
-
-        if (method === 'GET') {
-          const params = new URLSearchParams(payload).toString();
-          fetchUrl = `${url}${url.includes('?') ? '&' : '?'}${params}`;
-          options = {
-            method: 'GET',
-            mode: 'cors',
-            redirect: 'follow'
-          };
-        } else {
-          // Send plain text stringified JSON to avoid complex CORS preflights with GAS
-          options = {
-            method: 'POST',
-            mode: 'cors',
-            headers: {
-              'Content-Type': 'text/plain;charset=utf-8'
-            },
-            body: JSON.stringify(payload),
-            redirect: 'follow'
-          };
-        }
-
-        const res = await fetch(fetchUrl, options);
-        if (!res.ok) {
-          throw new Error(`HTTP Error: ${res.status} ${res.statusText}`);
-        }
-
-        const data = await res.json();
-        if (data.status === 'error') {
-          throw new Error(data.message || 'Error reported by Apps Script backend.');
-        }
-
-        return data;
-      } catch (err) {
-        console.error('API call failure:', err);
-        throw err;
-      }
-    }
+  /* ---------------- Firestore data layer ----------------
+     Collections: products, productCosts (admin-only), categories,
+     memos (items embedded, no costs), memoFinancials (admin-only),
+     users (doc id = Auth uid), settings/app. */
+  const isAdmin = () => !!(AppState.currentUser && AppState.currentUser.role === 'admin');
+  const newId = (prefix) => `${prefix}-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+  const toIso = (v) => {
+    if (!v) return new Date().toISOString();
+    if (typeof v === 'string') return v;
+    if (v.toDate) return v.toDate().toISOString();
+    if (v.seconds) return new Date(v.seconds * 1000).toISOString();
+    return String(v);
   };
+  const num = (v) => Number(v) || 0;
+
+  async function saveSettingsToCloud(partial) {
+    const safe = Object.assign({}, partial || {});
+    await setDoc(doc(db, 'settings', 'app'), safe, { merge: true });
+  }
+
+  async function loadAllData() {
+    const admin = isAdmin();
+    const jobs = [
+      getDocs(collection(db, 'products')),
+      getDocs(collection(db, 'categories')),
+      getDocs(collection(db, 'memos')),
+      getDoc(doc(db, 'settings', 'app'))
+    ];
+    if (admin) {
+      jobs.push(getDocs(collection(db, 'productCosts')));
+      jobs.push(getDocs(collection(db, 'memoFinancials')));
+      jobs.push(getDocs(collection(db, 'users')));
+    }
+    const [prodSnap, catSnap, memoSnap, settingsSnap, costSnap, finSnap, userSnap] = await Promise.all(jobs);
+
+    const costs = {};
+    if (costSnap) costSnap.forEach(d => { costs[d.id] = d.data(); });
+    AppState.products = prodSnap.docs.map(d => {
+      const p = d.data(); const c = costs[d.id] || {};
+      return {
+        id: d.id, name: p.name || '', category: p.category || '', imageUrl: p.imageUrl || '',
+        sellingPrice: num(p.sellingPrice), stock: num(p.stock), createdAt: toIso(p.createdAt),
+        purchasePrice: admin ? num(c.purchasePrice) : 0,
+        packagingCost: admin ? num(c.packagingCost) : 0
+      };
+    }).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+    AppState.categories = catSnap.docs.map(d => {
+      const c = d.data();
+      return { id: d.id, name: c.name || '', description: c.description || '', createdAt: toIso(c.createdAt) };
+    });
+
+    const fins = {};
+    if (finSnap) finSnap.forEach(d => { fins[d.id] = d.data(); });
+    AppState.memos = memoSnap.docs.map(d => {
+      const m = d.data(); const f = fins[d.id] || null;
+      const itemCosts = (f && Array.isArray(f.itemCosts)) ? f.itemCosts : [];
+      return {
+        memoId: d.id, date: toIso(m.date), customerName: m.customerName || '',
+        customerPhone: m.customerPhone || '', deliveryAddress: m.deliveryAddress || '',
+        deliveryZone: m.deliveryZone || '', deliveryCharge: num(m.deliveryCharge),
+        discount: num(m.discount), subtotal: num(m.subtotal), grandTotal: num(m.grandTotal),
+        orderCost: admin && f ? num(f.orderCost) : 0,
+        orderProfit: admin && f ? num(f.orderProfit) : 0,
+        status: m.status || 'Pending', createdBy: m.createdBy || '',
+        createdByUid: m.createdByUid || '',
+        items: (Array.isArray(m.items) ? m.items : []).map((it, i) => ({
+          productId: it.productId || '', productName: it.productName || '',
+          unitPrice: num(it.unitPrice), quantity: num(it.quantity) || 1,
+          totalPrice: num(it.totalPrice),
+          unitCost: admin ? num(itemCosts[i] && itemCosts[i].unitCost) : 0
+        }))
+      };
+    }).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+    if (settingsSnap.exists()) {
+      const data = settingsSnap.data();
+      Object.keys(AppState.settings).forEach(k => {
+        if (data[k] !== undefined) AppState.settings[k] = data[k];
+      });
+      if (data.theme) AppState.settings.theme = Object.assign({}, DEFAULT_THEME, data.theme);
+      applyTheme(AppState.settings.theme);
+    }
+
+    if (admin && userSnap) {
+      AppState.teamMembers = userSnap.docs.map(d => {
+        const u = d.data();
+        return { id: d.id, name: u.name || '', email: u.email || '', role: u.role || 'staff',
+                 status: u.status || 'active', createdAt: toIso(u.createdAt) };
+      }).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    } else {
+      AppState.teamMembers = [];
+    }
+
+    if (admin) await recomputeMissingFinancials(fins);
+    Storage.save();
+  }
+
+  /* Staff-created memos have no memoFinancials doc. When an admin loads,
+     recompute them from current product costs and save (admin-only). */
+  async function recomputeMissingFinancials(existingFins) {
+    const missing = AppState.memos.filter(m => !(existingFins && existingFins[m.memoId]));
+    if (!missing.length) return;
+    const costById = {};
+    AppState.products.forEach(p => { costById[p.id] = num(p.purchasePrice) + num(p.packagingCost); });
+    const batch = writeBatch(db);
+    missing.forEach(m => {
+      const itemCosts = m.items.map(it => ({ productId: it.productId, unitCost: num(costById[it.productId]) }));
+      const orderCost = m.items.reduce((sum, it, i) => sum + itemCosts[i].unitCost * num(it.quantity), 0);
+      const orderProfit = (num(m.subtotal) - num(m.discount)) - orderCost;
+      batch.set(doc(db, 'memoFinancials', m.memoId),
+        { orderCost, orderProfit, itemCosts, recomputedAt: serverTimestamp() });
+      m.orderCost = orderCost; m.orderProfit = orderProfit;
+      m.items.forEach((it, i) => { it.unitCost = itemCosts[i].unitCost; });
+    });
+    try { await batch.commit(); } catch (e) { console.warn('Financials recompute failed:', e); }
+  }
+
+  function setConnectionPill(state, label) {
+    const pill = document.getElementById('connectionStatusPill');
+    const text = document.getElementById('connectionStatusText');
+    if (!pill || !text) return;
+    const base = 'connection-pill inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-navy-700 border transition-all cursor-pointer';
+    const cls = state === 'connected' ? 'connected border-emerald-500/40 text-emerald-600'
+      : state === 'error' ? 'disconnected border-rose-500/40 text-rose-500'
+      : 'demo border-amber-500/40 text-amber-600';
+    pill.className = `${base} ${cls}`;
+    text.textContent = label;
+    AppState.backendStatus = state;
+  }
 
   /**
    * UI Notification Toast (Tailwind Styled)
@@ -406,16 +400,16 @@
 
     const toast = document.createElement('div');
 
-    let typeClasses = 'bg-navy-800/95 border-gold-border text-gold-200';
+    let typeClasses = 'bg-navy-800/95 border-gold-border text-slate-100';
     let icon = 'ℹ️';
     if (type === 'success') {
-      typeClasses = 'bg-navy-800/95 border-emerald-500/50 text-emerald-200';
+      typeClasses = 'bg-navy-800/95 border-emerald-500/50 text-emerald-700';
       icon = '✨';
     } else if (type === 'error') {
-      typeClasses = 'bg-navy-800/95 border-rose-500/50 text-rose-200';
+      typeClasses = 'bg-navy-800/95 border-rose-500/50 text-rose-600';
       icon = '⚠️';
     } else if (type === 'warning') {
-      typeClasses = 'bg-navy-800/95 border-amber-500/50 text-amber-200';
+      typeClasses = 'bg-navy-800/95 border-amber-500/50 text-amber-700';
       icon = '🔔';
     }
 
@@ -444,7 +438,7 @@
     const yy = String(now.getFullYear()).slice(-2);
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const dd = String(now.getDate()).padStart(2, '0');
-    const random = Math.floor(1000 + Math.random() * 9000);
+    const random = Math.floor(100000 + Math.random() * 900000);
     return `${prefix}-${yy}${mm}${dd}-${random}`;
   }
 
@@ -479,20 +473,59 @@
    */
   window.App = {
     init() {
+      if (this._initialized) return;
+      this._initialized = true;
       Storage.load();
+      syncModeButtons();
       Branding.apply();
       this.bindEvents();
       this.populateSettingsForm();
+      this.populateThemeForm();
+      this.showLoginScreen();
+      setConnectionPill('checking', 'Connecting to Firebase...');
 
-      if (!AppState.currentUser) {
-        this.showLoginScreen();
-      } else {
-        this.hideLoginScreen();
-        this.updateUserInterfaceForRole();
-        this.renderAll();
-        this.initMemoForm();
-        this.checkBackendConnection();
-      }
+      onAuthStateChanged(auth, async (user) => {
+        if (!user) {
+          AppState.currentUser = null;
+          AppState.products = []; AppState.categories = [];
+          AppState.memos = []; AppState.teamMembers = [];
+          this.showLoginScreen();
+          setConnectionPill('checking', 'Firebase Ready');
+          return;
+        }
+        try {
+          const snap = await getDoc(doc(db, 'users', user.uid));
+          if (!snap.exists()) {
+            showToast('Your account has no team profile yet. Ask the admin to add you in the Team section.', 'error', 6000);
+            await signOut(auth);
+            return;
+          }
+          const profile = snap.data();
+          if (profile.status !== 'active') {
+            showToast('Your account is deactivated. Please contact the admin.', 'error', 6000);
+            await signOut(auth);
+            return;
+          }
+          AppState.currentUser = {
+            id: user.uid, uid: user.uid,
+            name: profile.name || user.email, email: profile.email || user.email,
+            role: profile.role === 'admin' ? 'admin' : 'staff', status: profile.status
+          };
+          await loadAllData();
+          setConnectionPill('connected', 'Firebase Connected');
+          this.hideLoginScreen();
+          this.updateUserInterfaceForRole();
+          this.renderAll();
+          this.initMemoForm();
+          this.populateSettingsForm();
+          this.populateThemeForm();
+          Branding.apply();
+        } catch (err) {
+          console.error('Auth/data load failed:', err);
+          setConnectionPill('error', 'Firebase Error');
+          showToast(`Could not load data: ${err.message}`, 'error', 6000);
+        }
+      });
     },
 
     showLoginScreen() {
@@ -725,161 +758,24 @@
       });
     },
 
-    /**
-     * Check Google Apps Script Backend Status
-     */
     async checkBackendConnection() {
-      const pill = document.getElementById('connectionStatusPill');
-      const text = document.getElementById('connectionStatusText');
-      if (!pill || !text) return;
-
-      const baseClasses = 'connection-pill inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-navy-700 border transition-all cursor-pointer';
-
-      if (!AppState.settings.apiUrl || !AppState.settings.apiUrl.trim()) {
-        pill.className = `${baseClasses} demo border-amber-500/40 text-amber-400`;
-        text.textContent = 'Demo Mode (Sheets Not Set)';
-        AppState.backendStatus = 'demo';
-        return;
-      }
-
-      text.textContent = 'Connecting...';
-      try {
-        const res = await API.call({ action: 'ping' });
-        if (res && res.status === 'success') {
-          pill.className = `${baseClasses} connected border-emerald-500/40 text-emerald-400`;
-          text.textContent = 'Google Sheets Connected';
-          AppState.backendStatus = 'connected';
-          this.syncFromCloud(true);
-        }
-      } catch (err) {
-        pill.className = `${baseClasses} disconnected border-rose-500/40 text-rose-400`;
-        text.textContent = 'Sheets Disconnected';
-        AppState.backendStatus = 'error';
-      }
+      if (!AppState.currentUser) { setConnectionPill('checking', 'Firebase Ready'); return; }
+      setConnectionPill('connected', 'Firebase Connected');
     },
 
-    /**
-     * Test Connection Button in Settings
-     */
-    async testBackendConnection() {
-      const input = document.getElementById('settingApiUrl');
-      const testUrl = input ? input.value.trim() : '';
-
-      if (!testUrl) {
-        showToast('Please enter a Google Apps Script Web App URL first.', 'warning');
-        return;
-      }
-
-      AppState.settings.apiUrl = testUrl;
-      Storage.save();
-
-      showToast('Testing connection with Apps Script...', 'info', 2000);
-
-      try {
-        const res = await API.call({ action: 'ping' });
-        if (res && res.status === 'success') {
-          showToast('Success! Google Sheets backend is connected.', 'success');
-          this.checkBackendConnection();
-          this.syncFromCloud();
-        }
-      } catch (err) {
-        showToast(`Connection failed: ${err.message}`, 'error', 5000);
-        this.checkBackendConnection();
-      }
-    },
-
-    /**
-     * Sync Full Database from Google Sheets
-     */
     async syncFromCloud(silent = false) {
-      if (!AppState.settings.apiUrl) {
-        if (!silent) showToast('No Apps Script URL configured. Using local demo data.', 'warning');
-        return;
-      }
-
-      if (!silent) showToast('Syncing data from Google Sheets...', 'info', 2000);
-
+      if (!AppState.currentUser) return;
+      if (!silent) showToast('Syncing data from Firebase...', 'info', 2000);
       try {
-        const userRole = (AppState.currentUser && AppState.currentUser.role) ? AppState.currentUser.role : 'staff';
-        const res = await API.call({ action: 'getInitialData', role: userRole });
-        if (res && res.status === 'success' && res.data) {
-          if (res.data.products && Array.isArray(res.data.products)) {
-            AppState.products = res.data.products.map(p => ({
-              id: p.ID || p.id,
-              name: p.Name || p.name,
-              category: p.Category || p.category,
-              imageUrl: p.ImageURL || p.imageUrl || '',
-              purchasePrice: Number(p.PurchasePrice || p.purchasePrice) || 0,
-              packagingCost: Number(p.PackagingCost || p.packagingCost) || 0,
-              sellingPrice: Number(p.SellingPrice || p.sellingPrice) || 0,
-              stock: Number(p.Stock || p.stock) || 0,
-              createdAt: p.CreatedAt || p.createdAt || new Date().toISOString()
-            }));
-          }
-
-          if (res.data.categories && Array.isArray(res.data.categories)) {
-            AppState.categories = res.data.categories.map(c => ({
-              id: c.ID || c.id,
-              name: c.Name || c.name,
-              description: c.Description || c.description || '',
-              createdAt: c.CreatedAt || c.createdAt
-            }));
-          }
-
-          if (res.data.memos && Array.isArray(res.data.memos)) {
-            AppState.memos = res.data.memos.map(m => ({
-              memoId: m.MemoID || m.memoId,
-              date: m.Date || m.date,
-              customerName: m.CustomerName || m.customerName,
-              customerPhone: m.CustomerPhone || m.customerPhone,
-              deliveryAddress: m.DeliveryAddress || m.deliveryAddress,
-              deliveryZone: m.DeliveryZone || m.deliveryZone,
-              deliveryCharge: Number(m.DeliveryCharge || m.deliveryCharge) || 0,
-              discount: Number(m.Discount || m.discount) || 0,
-              subtotal: Number(m.Subtotal || m.subtotal) || 0,
-              grandTotal: Number(m.GrandTotal || m.grandTotal) || 0,
-              orderCost: Number(m.OrderCost || m.orderCost) || 0,
-              orderProfit: Number(m.OrderProfit || m.orderProfit) || 0,
-              status: m.Status || m.status || 'Pending',
-              createdBy: m.CreatedBy || m.createdBy,
-              items: Array.isArray(m.items) ? m.items.map(it => ({
-                productId: it.ProductID || it.productId,
-                productName: it.ProductName || it.productName,
-                unitPrice: Number(it.UnitPrice || it.unitPrice) || 0,
-                quantity: Number(it.Quantity || it.quantity) || 1,
-                totalPrice: Number(it.TotalPrice || it.totalPrice) || 0,
-                unitCost: Number(it.UnitCost || it.unitCost) || 0
-              })) : []
-            }));
-          }
-
-          if (res.data.settings && typeof res.data.settings === 'object') {
-            AppState.settings = Object.assign({}, AppState.settings, res.data.settings);
-            if (AppState.settings.shop_name === 'RAVO HOUSE' || !AppState.settings.shop_name) {
-              AppState.settings.shop_name = 'ANZA MART';
-            }
-            if (AppState.settings.memo_prefix === 'RH' || !AppState.settings.memo_prefix) {
-              AppState.settings.memo_prefix = 'AM';
-            }
-            if (AppState.settings.invoice_footer_note && AppState.settings.invoice_footer_note.includes('RAVO HOUSE')) {
-              AppState.settings.invoice_footer_note = AppState.settings.invoice_footer_note.replace(/RAVO HOUSE/g, 'ANZA MART');
-            }
-          }
-
-          if (res.data.teamMembers && Array.isArray(res.data.teamMembers)) {
-            AppState.teamMembers = res.data.teamMembers.map(tm => {
-              if (tm.name === 'RAVO HOUSE Admin') return { ...tm, name: 'ANZA MART Admin', email: 'admin@anzamart.com' };
-              if (tm.email === 'admin@ravohouse.com') return { ...tm, email: 'admin@anzamart.com' };
-              return tm;
-            });
-          }
-
-          Storage.save();
-          this.renderAll();
-          this.populateSettingsForm();
-          if (!silent) showToast('Database synchronized successfully with Google Sheets!', 'success');
-        }
+        await loadAllData();
+        setConnectionPill('connected', 'Firebase Connected');
+        this.renderAll();
+        this.populateSettingsForm();
+        this.populateThemeForm();
+        Branding.apply();
+        if (!silent) showToast('Data synchronized with Firebase.', 'success');
       } catch (err) {
+        setConnectionPill('error', 'Firebase Error');
         if (!silent) showToast(`Sync failed: ${err.message}`, 'error', 4500);
       }
     },
@@ -1186,7 +1082,8 @@
     handleProductSearch() {
       const input = document.getElementById('productSearchInput');
       AppState.searchQueries.products = input ? input.value : '';
-      this.renderProducts();
+      clearTimeout(this._prodSearchTimer);
+      this._prodSearchTimer = setTimeout(() => this.renderProducts(), 150);
     },
 
     openAddProductModal() {
@@ -1306,7 +1203,7 @@
       }
 
       const productPayload = {
-        id: id || ('PROD-' + Math.floor(100 + Math.random() * 900)),
+        id: id || newId('PROD'),
         name,
         category,
         stock,
@@ -1318,19 +1215,20 @@
       };
 
       const isUpdate = Boolean(id);
-
-      if (AppState.settings.apiUrl) {
-        showToast(isUpdate ? 'Updating product in Google Sheets...' : 'Saving product to Google Sheets...', 'info');
-        try {
-          const action = isUpdate ? 'updateProduct' : 'addProduct';
-          const res = await API.call({ action, product: productPayload });
-          if (res && res.status === 'success') {
-            showToast(res.message || 'Product saved successfully to Sheets!', 'success');
-          }
-        } catch (err) {
-          showToast(`Backend save failed: ${err.message}. Changes not saved.`, 'error', 5000);
-          return;
-        }
+      if (isUpdate) {
+        const existing = AppState.products.find(p => p.id === id);
+        if (existing && existing.createdAt) productPayload.createdAt = existing.createdAt;
+      }
+      try {
+        const batch = writeBatch(db);
+        const { purchasePrice: pp, packagingCost: pc, ...publicProduct } = productPayload;
+        batch.set(doc(db, 'products', productPayload.id), publicProduct, { merge: true });
+        batch.set(doc(db, 'productCosts', productPayload.id),
+          { purchasePrice: pp, packagingCost: pc }, { merge: true });
+        await batch.commit();
+      } catch (err) {
+        showToast(`Save failed: ${err.message}. Changes not saved.`, 'error', 5000);
+        return;
       }
 
       if (isUpdate) {
@@ -1361,17 +1259,14 @@
         return;
       }
 
-      if (AppState.settings.apiUrl) {
-        showToast('Deleting product from Google Sheets...', 'info');
-        try {
-          const res = await API.call({ action: 'deleteProduct', id });
-          if (res && res.status === 'success') {
-            showToast('Product deleted from Google Sheets.', 'success');
-          }
-        } catch (err) {
-          showToast(`Backend delete failed: ${err.message}`, 'error', 5000);
-          return;
-        }
+      try {
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'products', id));
+        batch.delete(doc(db, 'productCosts', id));
+        await batch.commit();
+      } catch (err) {
+        showToast(`Delete failed: ${err.message}`, 'error', 5000);
+        return;
       }
 
       AppState.products = AppState.products.filter(p => p.id !== id);
@@ -1439,23 +1334,17 @@
       }
 
       const newCat = {
-        id: 'CAT-' + (AppState.categories.length + 1),
+        id: newId('CAT'),
         name,
         description,
         createdAt: new Date().toISOString()
       };
 
-      if (AppState.settings.apiUrl) {
-        showToast('Saving category to Google Sheets...', 'info');
-        try {
-          const res = await API.call({ action: 'addCategory', category: newCat });
-          if (res && res.status === 'success') {
-            showToast('Category saved to Google Sheets.', 'success');
-          }
-        } catch (err) {
-          showToast(`Backend error: ${err.message}`, 'error', 5000);
-          return;
-        }
+      try {
+        await setDoc(doc(db, 'categories', newCat.id), newCat);
+      } catch (err) {
+        showToast(`Save failed: ${err.message}`, 'error', 5000);
+        return;
       }
 
       AppState.categories.push(newCat);
@@ -1483,14 +1372,11 @@
 
       if (!confirm(`Delete category "${cat.name}"?`)) return;
 
-      if (AppState.settings.apiUrl) {
-        showToast('Deleting category from Google Sheets...', 'info');
-        try {
-          await API.call({ action: 'deleteCategory', id });
-        } catch (err) {
-          showToast(`Failed to delete: ${err.message}`, 'error', 5000);
-          return;
-        }
+      try {
+        await deleteDoc(doc(db, 'categories', id));
+      } catch (err) {
+        showToast(`Failed to delete: ${err.message}`, 'error', 5000);
+        return;
       }
 
       AppState.categories = AppState.categories.filter(c => c.id !== id);
@@ -2020,21 +1906,39 @@
         items: JSON.parse(JSON.stringify(validItems))
       };
 
-      if (AppState.settings.apiUrl) {
-        showToast('Persisting memo into Google Sheets...', 'info');
-        try {
-          const res = await API.call({
-            action: 'createMemo',
-            memo: memoObject,
-            items: memoObject.items
-          });
-          if (res && res.status === 'success') {
-            showToast('Order memo permanently recorded in Google Sheets!', 'success');
+      try {
+        const admin = isAdmin();
+        await runTransaction(db, async (tx) => {
+          const memoRef = doc(db, 'memos', memoObject.memoId);
+          const existingMemo = await tx.get(memoRef);
+          if (existingMemo.exists()) throw new Error('Memo number already exists. Please try again.');
+          const stockUpdates = [];
+          for (const it of memoObject.items) {
+            const pref = doc(db, 'products', it.productId);
+            const psnap = await tx.get(pref);
+            if (psnap.exists()) {
+              const current = num(psnap.data().stock);
+              const next = Math.max(0, current - num(it.quantity));
+              if (next !== current) stockUpdates.push([pref, next]);
+            }
           }
-        } catch (err) {
-          showToast(`Backend error: ${err.message}. Memo could not be saved to Google Sheets.`, 'error', 6000);
-          return;
-        }
+          const { orderCost: oc, orderProfit: op, ...publicMemo } = memoObject;
+          publicMemo.items = memoObject.items.map(({ unitCost, ...rest }) => rest);
+          publicMemo.createdByUid = AppState.currentUser ? AppState.currentUser.uid : '';
+          tx.set(memoRef, publicMemo);
+          stockUpdates.forEach(([ref, next]) => tx.update(ref, { stock: next }));
+          if (admin) {
+            tx.set(doc(db, 'memoFinancials', memoObject.memoId), {
+              orderCost: oc, orderProfit: op,
+              itemCosts: memoObject.items.map(it => ({ productId: it.productId, unitCost: num(it.unitCost) }))
+            });
+          }
+        });
+        if (!admin) { memoObject.orderCost = 0; memoObject.orderProfit = 0;
+          memoObject.items.forEach(it => { it.unitCost = 0; }); }
+      } catch (err) {
+        showToast(`Memo could not be saved: ${err.message}`, 'error', 6000);
+        return;
       }
 
       memoObject.items.forEach(it => {
@@ -2069,13 +1973,13 @@
 
       return `
         <select class="bg-navy-700 ${colorClass} border rounded-lg px-2.5 py-1 text-xs font-semibold focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500/20 transition-all cursor-pointer"
-                style="background-color: #152037; color-scheme: dark;"
+                style="background-color: var(--theme-surface);"
                 onchange="App.updateMemoStatus('${memoId}', this.value)">
-          <option class="bg-navy-900 text-amber-400" style="background-color: #0B1120; color: #FBBF24;" value="Pending" ${status === 'Pending' ? 'selected' : ''}>Pending</option>
-          <option class="bg-navy-900 text-gold-300" style="background-color: #0B1120; color: #EED482;" value="Confirmed" ${status === 'Confirmed' ? 'selected' : ''}>Confirmed</option>
-          <option class="bg-navy-900 text-sky-300" style="background-color: #0B1120; color: #7DD3FC;" value="Shipped" ${status === 'Shipped' ? 'selected' : ''}>Shipped</option>
-          <option class="bg-navy-900 text-emerald-400" style="background-color: #0B1120; color: #34D399;" value="Delivered" ${status === 'Delivered' ? 'selected' : ''}>Delivered</option>
-          <option class="bg-navy-900 text-rose-400" style="background-color: #0B1120; color: #FB7185;" value="Cancelled" ${status === 'Cancelled' ? 'selected' : ''}>Cancelled</option>
+          <option class="bg-navy-900 text-amber-400" style="background-color: var(--theme-background);" value="Pending" ${status === 'Pending' ? 'selected' : ''}>Pending</option>
+          <option class="bg-navy-900 text-gold-300" style="background-color: var(--theme-background);" value="Confirmed" ${status === 'Confirmed' ? 'selected' : ''}>Confirmed</option>
+          <option class="bg-navy-900 text-sky-300" style="background-color: var(--theme-background);" value="Shipped" ${status === 'Shipped' ? 'selected' : ''}>Shipped</option>
+          <option class="bg-navy-900 text-emerald-400" style="background-color: var(--theme-background);" value="Delivered" ${status === 'Delivered' ? 'selected' : ''}>Delivered</option>
+          <option class="bg-navy-900 text-rose-400" style="background-color: var(--theme-background);" value="Cancelled" ${status === 'Cancelled' ? 'selected' : ''}>Cancelled</option>
         </select>
       `;
     },
@@ -2138,29 +2042,22 @@
     handleMemoSearch() {
       const input = document.getElementById('memoSearchInput');
       AppState.searchQueries.memos = input ? input.value : '';
-      this.renderMemos();
+      clearTimeout(this._memoSearchTimer);
+      this._memoSearchTimer = setTimeout(() => this.renderMemos(), 150);
     },
 
     async updateMemoStatus(memoId, newStatus) {
       const memo = AppState.memos.find(m => m.memoId === memoId);
       if (!memo) return;
-
+      const previous = memo.status;
       memo.status = newStatus;
-
-      if (AppState.settings.apiUrl) {
-        try {
-          await API.call({
-            action: 'updateMemoStatus',
-            memoId,
-            newStatus
-          });
-          showToast(`Memo status updated to ${newStatus}`, 'success');
-        } catch (err) {
-          showToast(`Failed to update status on Sheets: ${err.message}`, 'error');
-        }
+      try {
+        await updateDoc(doc(db, 'memos', memoId), { status: newStatus });
+        showToast(`Memo status updated to ${newStatus}`, 'success');
+      } catch (err) {
+        memo.status = previous;
+        showToast(`Failed to update status: ${err.message}`, 'error');
       }
-
-      Storage.save();
       this.renderDashboard();
       this.renderMemos();
     },
@@ -2590,26 +2487,37 @@
     renderTeam() {
       const body = document.getElementById('teamTableBody');
       if (!body) return;
-
-      body.innerHTML = AppState.teamMembers.map(u => `
+      const me = AppState.currentUser;
+      body.innerHTML = AppState.teamMembers.map(u => {
+        const isSelf = me && u.id === me.uid;
+        const active = u.status === 'active';
+        return `
         <tr class="hover:bg-navy-700/40 transition-colors">
-          <td class="py-3 px-4 font-mono font-bold text-gold-300">${u.id}</td>
-          <td class="py-3 px-4 font-medium text-slate-100">${this.escapeHtml(u.name)}</td>
+          <td class="py-3 px-4 font-mono text-xs text-gold-300 break-all max-w-[140px]">${this.escapeHtml(u.id)}</td>
+          <td class="py-3 px-4 font-medium text-slate-100">${this.escapeHtml(u.name)}${isSelf ? ' <span class="text-[10px] text-gold-400 font-bold">(You)</span>' : ''}</td>
           <td class="py-3 px-4 text-slate-400 text-xs">${this.escapeHtml(u.email)}</td>
           <td class="py-3 px-4">
-            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${u.role === 'admin' ? 'bg-gold-dim text-gold-300 border border-gold-primary' : 'bg-navy-700 text-slate-300 border border-navy-border'}">
-              ${u.role.toUpperCase()}
-            </span>
+            <select class="bg-navy-700 border border-navy-border rounded-lg px-2 py-1 text-xs font-semibold text-slate-100 focus:outline-none focus:border-gold-500 cursor-pointer"
+              onchange="App.changeMemberRole('${u.id}', this.value)" ${isSelf ? 'disabled title="You cannot change your own role"' : ''}>
+              <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>ADMIN</option>
+              <option value="staff" ${u.role === 'staff' ? 'selected' : ''}>STAFF</option>
+            </select>
           </td>
-          <td class="py-3 px-4"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${u.status}</span></td>
+          <td class="py-3 px-4"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${active ? 'bg-emerald-500/15 text-emerald-700 border border-emerald-500/30' : 'bg-rose-500/15 text-rose-600 border border-rose-500/30'}">${this.escapeHtml(u.status)}</span></td>
           <td class="py-3 px-4 text-slate-400 text-xs">${formatDate(u.createdAt)}</td>
-          <td class="py-3 px-4 text-right">
-            ${u.id !== 'USER-1' ? `
-              <button class="px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 transition-all cursor-pointer" onclick="App.deleteTeamMember('${u.id}')">Delete</button>
-            ` : '<span class="text-xs text-slate-500 font-mono">Root</span>'}
+          <td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
+            <button class="px-2.5 py-1 rounded-md text-xs font-semibold bg-navy-700 hover:bg-navy-600 text-slate-200 border border-navy-border transition-all cursor-pointer" onclick="App.sendMemberPasswordReset('${u.id}')" title="Email a password reset link to this member">Reset Password</button>
+            ${isSelf ? '<span class="text-xs text-slate-500 font-mono">You</span>' : `
+              <button class="px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/30 text-amber-700 border border-amber-500/30 transition-all cursor-pointer" onclick="App.toggleMemberStatus('${u.id}')">${active ? 'Deactivate' : 'Reactivate'}</button>
+              <button class="px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-500/15 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-500/30 transition-all cursor-pointer" onclick="App.deleteTeamMember('${u.id}')">Delete</button>
+            `}
           </td>
-        </tr>
-      `).join('');
+        </tr>`;
+      }).join('');
+    },
+
+    activeAdminCount() {
+      return AppState.teamMembers.filter(u => u.role === 'admin' && u.status === 'active').length;
     },
 
     openTeamMemberModal() {
@@ -2625,82 +2533,98 @@
     },
 
     async saveTeamMember() {
-      if (AppState.currentUser && AppState.currentUser.role !== 'admin') {
-        showToast('Unauthorized: Administrator privilege required.', 'error');
-        return;
-      }
-
+      if (!isAdmin()) { showToast('Unauthorized: Administrator privilege required.', 'error'); return; }
       const name = document.getElementById('teamFormName').value.trim();
-      const email = document.getElementById('teamFormEmail').value.trim();
-      const password = document.getElementById('teamFormPassword').value.trim();
-      const role = document.getElementById('teamFormRole').value;
-
-      if (!name || !email || !password) {
-        showToast('Please fill all required member fields.', 'warning');
-        return;
+      const email = document.getElementById('teamFormEmail').value.trim().toLowerCase();
+      const password = document.getElementById('teamFormPassword').value;
+      const role = document.getElementById('teamFormRole').value === 'admin' ? 'admin' : 'staff';
+      if (!name || !email || !password) { showToast('Please fill all required member fields.', 'warning'); return; }
+      if (password.length < 6) { showToast('Password must be at least 6 characters.', 'warning'); return; }
+      if (AppState.teamMembers.some(u => (u.email || '').toLowerCase() === email)) {
+        showToast('A team member with this email already exists.', 'warning'); return;
       }
-
-      if (password.length < 6) {
-        showToast('Password must be at least 6 characters.', 'warning');
-        return;
+      /* Secondary app instance: creating the member must not sign the admin out. */
+      let secondaryApp = null;
+      try {
+        secondaryApp = initializeApp(firebaseConfig, 'member-' + Date.now());
+        const secondaryAuth = getAuth(secondaryApp);
+        const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+        const member = { name, email, role, status: 'active', createdAt: new Date().toISOString() };
+        await setDoc(doc(db, 'users', cred.user.uid), member);
+        await signOut(secondaryAuth);
+        AppState.teamMembers.push({ id: cred.user.uid, ...member });
+        this.closeTeamModal();
+        this.renderTeam();
+        showToast(`Team member "${name}" created. They can now log in with their email and password.`, 'success', 5000);
+      } catch (err) {
+        const msg = err.code === 'auth/email-already-in-use'
+          ? 'This email already has a Firebase login. Use a different email, or add their profile from the Firebase console.'
+          : err.message;
+        showToast(`Error: ${msg}`, 'error', 6000);
+      } finally {
+        if (secondaryApp) { try { await deleteApp(secondaryApp); } catch (e) {} }
       }
+    },
 
-      const newMember = {
-        name,
-        email,
-        password,
-        role
-      };
-
-      if (AppState.settings.apiUrl) {
-        showToast('Registering team member in Google Sheets...', 'info');
-        try {
-          const res = await API.call({ action: 'addTeamMember', member: newMember });
-          if (res && res.status === 'success') {
-            showToast('Member created successfully in Google Sheets.', 'success');
-          }
-        } catch (err) {
-          showToast(`Error: ${err.message}`, 'error', 5000);
-          return;
-        }
+    async changeMemberRole(id, newRole) {
+      if (!isAdmin()) return;
+      const member = AppState.teamMembers.find(u => u.id === id);
+      if (!member || member.role === newRole) return;
+      if (member.role === 'admin' && newRole !== 'admin' && member.status === 'active' && this.activeAdminCount() <= 1) {
+        showToast('Cannot demote the last active admin.', 'error');
+        this.renderTeam(); return;
       }
-
-      const localMemberObj = {
-        id: 'USER-' + (AppState.teamMembers.length + 1),
-        name,
-        email,
-        role,
-        status: 'active',
-        createdAt: new Date().toISOString()
-      };
-      AppState.teamMembers.push(localMemberObj);
-      Storage.save();
-
-      this.closeTeamModal();
+      try {
+        await updateDoc(doc(db, 'users', id), { role: newRole });
+        member.role = newRole;
+        showToast(`${member.name} is now ${newRole}.`, 'success');
+      } catch (err) { showToast(`Error: ${err.message}`, 'error'); }
       this.renderTeam();
-      showToast(`Team member "${name}" registered.`, 'success');
+    },
+
+    async toggleMemberStatus(id) {
+      if (!isAdmin()) return;
+      const member = AppState.teamMembers.find(u => u.id === id);
+      if (!member) return;
+      const next = member.status === 'active' ? 'inactive' : 'active';
+      if (next === 'inactive' && member.role === 'admin' && this.activeAdminCount() <= 1) {
+        showToast('Cannot deactivate the last active admin.', 'error'); return;
+      }
+      if (!confirm(`${next === 'inactive' ? 'Deactivate' : 'Reactivate'} ${member.name}?`)) return;
+      try {
+        await updateDoc(doc(db, 'users', id), { status: next });
+        member.status = next;
+        showToast(`${member.name} is now ${next}.`, 'success');
+      } catch (err) { showToast(`Error: ${err.message}`, 'error'); }
+      this.renderTeam();
+    },
+
+    async sendMemberPasswordReset(id) {
+      if (!isAdmin()) return;
+      const member = AppState.teamMembers.find(u => u.id === id);
+      if (!member || !member.email) return;
+      if (!confirm(`Send a password reset link to ${member.email}? They will set a new password from that email link.`)) return;
+      try {
+        await sendPasswordResetEmail(auth, member.email);
+        showToast(`Password reset link sent to ${member.email}. Ask them to check inbox/spam and set a new password.`, 'success', 6000);
+      } catch (err) { showToast(`Error: ${err.message}`, 'error', 5000); }
     },
 
     async deleteTeamMember(id) {
-      if (AppState.currentUser && AppState.currentUser.role !== 'admin') {
-        showToast('Unauthorized: Administrator privilege required.', 'error');
-        return;
+      if (!isAdmin()) { showToast('Unauthorized: Administrator privilege required.', 'error'); return; }
+      const member = AppState.teamMembers.find(u => u.id === id);
+      if (!member) return;
+      if (AppState.currentUser && id === AppState.currentUser.uid) {
+        showToast('You cannot delete your own account.', 'error'); return;
       }
-
-      if (!confirm('Are you sure you want to remove this team member?')) return;
-
-      if (AppState.settings.apiUrl) {
-        try {
-          await API.call({ action: 'deleteTeamMember', id });
-          showToast('Team member removed from Google Sheets.', 'success');
-        } catch (err) {
-          showToast(`Error: ${err.message}`, 'error', 5000);
-          return;
-        }
+      if (member.role === 'admin' && member.status === 'active' && this.activeAdminCount() <= 1) {
+        showToast('Cannot delete the last active admin.', 'error'); return;
       }
-
+      if (!confirm(`Remove ${member.name} from the team? They will no longer be able to use the site. (Their Firebase login itself can be removed in the Firebase console.)`)) return;
+      try {
+        await deleteDoc(doc(db, 'users', id));
+      } catch (err) { showToast(`Error: ${err.message}`, 'error', 5000); return; }
       AppState.teamMembers = AppState.teamMembers.filter(u => u.id !== id);
-      Storage.save();
       this.renderTeam();
       showToast('Team member removed.', 'info');
     },
@@ -2710,7 +2634,6 @@
      */
     populateSettingsForm() {
       const s = AppState.settings;
-      const apiInput = document.getElementById('settingApiUrl');
       const insideInput = document.getElementById('settingInsideDhaka');
       const outsideInput = document.getElementById('settingOutsideDhaka');
       const prefixInput = document.getElementById('settingMemoPrefix');
@@ -2720,7 +2643,6 @@
       const addrInput = document.getElementById('settingShopAddress');
       const footerInput = document.getElementById('settingInvoiceFooter');
 
-      if (apiInput) apiInput.value = s.apiUrl || '';
       if (insideInput) insideInput.value = s.delivery_inside_dhaka || '60';
       if (outsideInput) outsideInput.value = s.delivery_outside_dhaka || '130';
       if (prefixInput) prefixInput.value = s.memo_prefix || 'AM';
@@ -2756,18 +2678,7 @@
       Storage.save();
       Branding.apply();
 
-      if (AppState.settings.apiUrl) {
-        try {
-          await API.call({
-            action: 'updateSettings',
-            settings: {
-              shop_name: newName
-            }
-          });
-        } catch (e) {
-          console.warn('Backend sync warning for website name:', e);
-        }
-      }
+      try { await saveSettingsToCloud({              shop_name: newName}); } catch (e) { console.warn('Settings sync warning:', e); }
 
       showToast(`Website name updated to "${newName}".`, 'success');
     },
@@ -2912,25 +2823,18 @@
 
       try {
         const finalLogo = await this.optimizeLogoDataUrl(candidateLogo);
+        if (finalLogo.startsWith('data:') && finalLogo.length > 700000) {
+          showToast('Logo image is too large to save. Please use a smaller image or a logo URL.', 'error', 6000);
+          return;
+        }
         Branding.setLogo(finalLogo);
         delete AppState._pendingLogoData;
 
         Storage.save();
         Branding.apply();
 
-        if (AppState.settings.apiUrl) {
-          try {
-            await API.call({
-              action: 'updateSettings',
-              settings: {
-                shop_logo: finalLogo,
-                shop_name: Branding.getName()
-              }
-            });
-          } catch (err) {
-            console.warn('Backend sync warning for logo:', err);
-          }
-        }
+        try { await saveSettingsToCloud({                shop_logo: finalLogo,
+                shop_name: Branding.getName()}); } catch (err) { console.warn('Settings sync warning:', err); }
 
         const fileInput = document.getElementById('settingLogoFileInput');
         if (fileInput) fileInput.value = '';
@@ -2970,320 +2874,208 @@
       Storage.save();
       Branding.apply();
 
-      if (AppState.settings.apiUrl) {
-        try {
-          await API.call({
-            action: 'updateSettings',
-            settings: {
-              shop_logo: '',
-              shop_name: Branding.getName()
-            }
-          });
-        } catch (e) {
-          console.warn('Backend sync warning for removing logo:', e);
-        }
-      }
+      try { await saveSettingsToCloud({              shop_logo: '',
+              shop_name: Branding.getName()}); } catch (e) { console.warn('Settings sync warning:', e); }
 
       showToast('Custom logo removed. Default logo restored.', 'info');
     },
 
     async saveSettings() {
-      if (AppState.currentUser && AppState.currentUser.role !== 'admin') {
-        showToast('Unauthorized: Administrator privilege required.', 'error');
-        return;
-      }
-
+      if (!isAdmin()) { showToast('Unauthorized: Administrator privilege required.', 'error'); return; }
       const s = AppState.settings;
-      s.apiUrl = document.getElementById('settingApiUrl').value.trim();
       s.delivery_inside_dhaka = document.getElementById('settingInsideDhaka').value.trim();
       s.delivery_outside_dhaka = document.getElementById('settingOutsideDhaka').value.trim();
-      s.memo_prefix = document.getElementById('settingMemoPrefix').value.trim();
-
+      s.memo_prefix = document.getElementById('settingMemoPrefix').value.trim() || 'AM';
       const websiteNameInput = document.getElementById('settingWebsiteName');
-      if (websiteNameInput && websiteNameInput.value.trim()) {
-        s.shop_name = websiteNameInput.value.trim();
-      } else {
-        s.shop_name = document.getElementById('settingShopName').value.trim();
-      }
-
+      s.shop_name = (websiteNameInput && websiteNameInput.value.trim())
+        ? websiteNameInput.value.trim()
+        : document.getElementById('settingShopName').value.trim();
       s.shop_phone = document.getElementById('settingShopPhone').value.trim();
       s.shop_address = document.getElementById('settingShopAddress').value.trim();
       s.invoice_footer_note = document.getElementById('settingInvoiceFooter').value.trim();
-
       Storage.save();
       Branding.apply();
-
-      if (s.apiUrl) {
-        showToast('Saving settings to Google Sheets...', 'info');
-        try {
-          await API.call({
-            action: 'updateSettings',
-            settings: {
-              delivery_inside_dhaka: s.delivery_inside_dhaka,
-              delivery_outside_dhaka: s.delivery_outside_dhaka,
-              memo_prefix: s.memo_prefix,
-              shop_name: s.shop_name,
-              shop_logo: s.shop_logo || '',
-              shop_phone: s.shop_phone,
-              shop_address: s.shop_address,
-              invoice_footer_note: s.invoice_footer_note
-            }
-          });
-          showToast('Settings saved to Google Sheets!', 'success');
-        } catch (err) {
-          showToast(`Notice: Settings saved locally, but backend update failed: ${err.message}`, 'warning', 5000);
-        }
+      try {
+        await saveSettingsToCloud({
+          delivery_inside_dhaka: s.delivery_inside_dhaka,
+          delivery_outside_dhaka: s.delivery_outside_dhaka,
+          memo_prefix: s.memo_prefix, shop_name: s.shop_name,
+          shop_logo: s.shop_logo || '', shop_phone: s.shop_phone,
+          shop_address: s.shop_address, invoice_footer_note: s.invoice_footer_note,
+          theme: s.theme || DEFAULT_THEME
+        });
+        showToast('Settings saved to Firebase.', 'success');
+      } catch (err) {
+        showToast(`Settings saved on this device, but Firebase update failed: ${err.message}`, 'warning', 6000);
       }
-
-      this.checkBackendConnection();
       this.renderMemoCreationOptions();
-      showToast('Settings successfully updated.', 'success');
+    },
+
+    /* ---------------- Theme (Settings) ---------------- */
+    populateThemeForm() {
+      const theme = Object.assign({}, DEFAULT_THEME, AppState.settings.theme || {});
+      THEME_ROLES.forEach(role => {
+        const color = document.getElementById(`themeColor-${role}`);
+        const hex = document.getElementById(`themeHex-${role}`);
+        if (color) color.value = normalizeHex(theme[role]) || DEFAULT_THEME[role];
+        if (hex && document.activeElement !== hex) hex.value = normalizeHex(theme[role]) || DEFAULT_THEME[role];
+      });
+    },
+
+    onThemeInput(role, value, source) {
+      const hex = normalizeHex(value);
+      const hexInput = document.getElementById(`themeHex-${role}`);
+      const colorInput = document.getElementById(`themeColor-${role}`);
+      if (!hex) {
+        if (source === 'hex' && hexInput) hexInput.classList.add('border-rose-500');
+        return;
+      }
+      if (hexInput) { hexInput.classList.remove('border-rose-500'); if (source !== 'hex') hexInput.value = hex; }
+      if (colorInput && source !== 'color') colorInput.value = hex;
+      AppState.settings.theme = Object.assign({}, DEFAULT_THEME, AppState.settings.theme, { [role]: hex });
+      applyTheme(AppState.settings.theme);   // live preview
+      Storage.save();
+    },
+
+    async saveTheme() {
+      if (!isAdmin()) { showToast('Unauthorized: Administrator privilege required.', 'error'); return; }
+      const theme = {};
+      for (const role of THEME_ROLES) {
+        const hexInput = document.getElementById(`themeHex-${role}`);
+        const hex = normalizeHex(hexInput ? hexInput.value : '');
+        if (!hex) {
+          showToast(`Invalid hex code for ${role}. Use a code like #2F7A6D (a # sign, then 6 letters/numbers).`, 'error', 6000);
+          if (hexInput) { hexInput.classList.add('border-rose-500'); hexInput.focus(); }
+          return;
+        }
+        theme[role] = hex;
+      }
+      AppState.settings.theme = theme;
+      applyTheme(theme);
+      Storage.save();
+      try {
+        await saveSettingsToCloud({ theme });
+        showToast('Theme saved. It will apply for everyone who logs in.', 'success');
+      } catch (err) {
+        showToast(`Theme applied on this device, but Firebase save failed: ${err.message}`, 'warning', 6000);
+      }
+    },
+
+    async resetTheme() {
+      if (!isAdmin()) return;
+      AppState.settings.theme = Object.assign({}, DEFAULT_THEME);
+      applyTheme(AppState.settings.theme);
+      Storage.save();
+      this.populateThemeForm();
+      try { await saveSettingsToCloud({ theme: AppState.settings.theme }); } catch (e) {}
+      showToast('Theme reset to ANZA MART default colours.', 'success');
     },
 
     openSettingsModal() {
       this.navigateTo('settings');
     },
 
-    resetToSeedData() {
-      if (!confirm('Reset local catalog and orders to default sample luxury data?')) return;
-      AppState.products = [...SEED_DATA.products];
-      AppState.categories = [...SEED_DATA.categories];
-      AppState.memos = [...SEED_DATA.memos];
-      AppState.teamMembers = [...SEED_DATA.teamMembers];
-      Storage.save();
-      this.renderAll();
-      showToast('Sample dataset restored.', 'info');
-    },
-
-    /**
-     * Web Crypto SHA-256 helper (ensures zero plain-text passwords in frontend code)
-     */
-    async hashPasswordStr(str) {
-      try {
-        const encoder = new TextEncoder();
-        const data = encoder.encode(str);
-        const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-        const hashArray = Array.from(new Uint8Array(hashBuffer));
-        return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-      } catch (e) {
-        return '';
-      }
-    },
-
-    /**
-     * Authentication & Login
-     */
-    handleAuthClick() {
+    /* ---------------- Authentication ---------------- */
+    async handleAuthClick() {
       if (AppState.currentUser) {
-        AppState.currentUser = null;
-        sessionStorage.removeItem('anza_auth_user');
-        localStorage.removeItem('anza_auth_user');
-        sessionStorage.removeItem('ravo_auth_user');
-        localStorage.removeItem('ravo_auth_user');
-        localStorage.removeItem('anza_products');
-        localStorage.removeItem('anza_categories');
-        localStorage.removeItem('anza_memos');
-        localStorage.removeItem('anza_team');
-        localStorage.removeItem('ravo_products');
-        localStorage.removeItem('ravo_categories');
-        localStorage.removeItem('ravo_memos');
-        localStorage.removeItem('ravo_team');
-
-        AppState.products = [];
-        AppState.categories = [];
-        AppState.memos = [];
-        AppState.teamMembers = [];
-
+        try { await signOut(auth); } catch (e) {}
         const passInput = document.getElementById('loginPassword');
         if (passInput) passInput.value = '';
-
-        this.showLoginScreen();
-        this.updateUserInterfaceForRole();
-
         showToast('You have been logged out securely.', 'info', 3000);
       } else {
         this.showLoginScreen();
       }
     },
 
-    fillLogin(email, pass) {
-      const emailInput = document.getElementById('loginEmail');
-      const passInput = document.getElementById('loginPassword');
-      if (emailInput) emailInput.value = email;
-      if (pass && passInput) passInput.value = pass;
-      else if (passInput) passInput.focus();
-    },
-
-    quickLogin(role) {
-      if (role === 'admin') {
-        this.fillLogin('admin@anzamart.com', 'anza1234');
-      } else {
-        this.fillLogin('staff@anzamart.com', 'staff1234');
-      }
-      this.submitLogin();
+    toggleMode() {
+      const next = getMode() === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem('anza_mode', next); } catch (e) {}
+      document.documentElement.dataset.mode = next;
+      applyTheme(AppState.settings.theme);
+      syncModeButtons();
     },
 
     togglePasswordVisibility(inputId, btnId) {
       const input = document.getElementById(inputId);
       const btn = document.getElementById(btnId);
       if (!input) return;
-      if (input.type === 'password') {
-        input.type = 'text';
-        if (btn) btn.textContent = 'Hide';
-      } else {
-        input.type = 'password';
-        if (btn) btn.textContent = 'Show';
-      }
+      if (input.type === 'password') { input.type = 'text'; if (btn) btn.textContent = 'Hide'; }
+      else { input.type = 'password'; if (btn) btn.textContent = 'Show'; }
     },
 
     async submitLogin() {
-      const emailInput = document.getElementById('loginEmail');
-      const passwordInput = document.getElementById('loginPassword');
-      const submitBtn = document.getElementById('loginSubmitBtn');
+      const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+      const password = document.getElementById('loginPassword').value;
+      const btn = document.getElementById('loginSubmitBtn');
+      if (!email || !password) { showToast('Please enter your email and password.', 'warning'); return; }
+      if (btn) { btn.disabled = true; btn.textContent = 'Signing in...'; }
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+        showToast('Welcome back!', 'success');
+        /* onAuthStateChanged loads the profile + data and opens the dashboard. */
+      } catch (err) {
+        const messages = {
+          'auth/invalid-credential': 'Wrong email or password. Please check and try again.',
+          'auth/user-not-found': 'No account found with this email. Ask the admin to add you in the Team section.',
+          'auth/wrong-password': 'Wrong password. Please try again, or use "Forgot password?".',
+          'auth/invalid-email': 'Please enter a valid email address.',
+          'auth/too-many-requests': 'Too many failed attempts. Please wait a few minutes and try again.',
+          'auth/network-request-failed': 'Network problem. Check your internet connection and try again.'
+        };
+        showToast(messages[err.code] || `Login failed: ${err.message}`, 'error', 6000);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Sign In to Dashboard'; }
+      }
+    },
 
-      const email = emailInput ? emailInput.value.trim() : '';
-      const password = passwordInput ? passwordInput.value.trim() : '';
-
-      if (!email || !password) {
-        showToast('Please enter both email and password.', 'warning');
+    async forgotPassword() {
+      const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+      if (!email) {
+        showToast('Type your email address above first, then tap "Forgot password?".', 'warning', 5000);
+        document.getElementById('loginEmail')?.focus();
         return;
       }
-
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = 'Verifying Credentials...';
-      }
-
       try {
-        const lowerEmail = email.toLowerCase();
-        let authenticatedUser = null;
-
-        // 1. Try Authenticating with Google Apps Script backend if configured
-        if (AppState.settings.apiUrl) {
-          try {
-            let res = await API.call({ action: 'login', email, password });
-            if (res && res.status === 'success' && res.user) {
-              authenticatedUser = res.user;
-            }
-          } catch (backendErr) {
-            console.warn('Primary backend login attempt:', backendErr.message);
-
-            // If user entered admin@anzamart.com and backend only had legacy admin@ravohouse.com
-            if (lowerEmail === 'admin@anzamart.com' || lowerEmail === 'admin@ravohouse.com') {
-              try {
-                const legacyPass = (password === 'anza1234') ? 'ravo1234' : password;
-                const legacyRes = await API.call({ action: 'login', email: 'admin@ravohouse.com', password: legacyPass });
-                if (legacyRes && legacyRes.status === 'success' && legacyRes.user) {
-                  authenticatedUser = legacyRes.user;
-                }
-              } catch (_) {}
-            }
-          }
-        }
-
-        // If authenticated via backend, sanitize user branding
-        if (authenticatedUser) {
-          if (authenticatedUser.name === 'RAVO HOUSE Admin' || !authenticatedUser.name) {
-            authenticatedUser.name = 'ANZA MART Admin';
-          }
-          if (authenticatedUser.email === 'admin@ravohouse.com') {
-            authenticatedUser.email = 'admin@anzamart.com';
-          }
-        }
-
-        // 2. Offline / local credential fallback verification (guarantees sign in even if backend has issues)
-        if (!authenticatedUser) {
-          const passHash = await this.hashPasswordStr(password);
-
-          const isAnzaAdmin = (lowerEmail === 'admin@anzamart.com' || lowerEmail === 'admin@ravohouse.com' || lowerEmail === 'admin');
-          const isAnzaAdminPass = (
-            password === 'anza1234' ||
-            password === 'ravo1234' ||
-            passHash === '12f2864837c2287639261b10316a33e491fff3ec747a592d2d2401d7b82acd4d' || // anza1234
-            passHash === 'a0837458539a59d33e17bee12f95f8db46350a56e5b8ba527037a8dfb3799172'    // ravo1234
-          );
-
-          const isStaff = (lowerEmail === 'staff@anzamart.com' || lowerEmail === 'staff@ravohouse.com' || lowerEmail === 'staff');
-          const isStaffPass = (
-            password === 'staff1234' ||
-            passHash === '02defbfb8190f9d0719ef7a23da2049bd2e61442bc14021a6d8a4ae35ca334b7' // staff1234
-          );
-
-          if (isAnzaAdmin && isAnzaAdminPass) {
-            authenticatedUser = {
-              id: 'USER-1',
-              name: 'ANZA MART Admin',
-              email: 'admin@anzamart.com',
-              role: 'admin',
-              token: 'auth-admin-token'
-            };
-          } else if (isStaff && isStaffPass) {
-            authenticatedUser = {
-              id: 'USER-2',
-              name: 'Sales Staff',
-              email: 'staff@anzamart.com',
-              role: 'staff',
-              token: 'auth-staff-token'
-            };
-          }
-        }
-
-        if (!authenticatedUser) {
-          showToast('Invalid credentials. Authorized accounts: admin@anzamart.com (anza1234) or staff@anzamart.com (staff1234)', 'error', 4500);
-          return;
-        }
-
-        AppState.currentUser = authenticatedUser;
-        sessionStorage.setItem('anza_auth_user', JSON.stringify(AppState.currentUser));
-        localStorage.setItem('anza_auth_user', JSON.stringify(AppState.currentUser));
-        sessionStorage.removeItem('ravo_auth_user');
-        localStorage.removeItem('ravo_auth_user');
-
-        this.hideLoginScreen();
-        this.updateUserInterfaceForRole();
-
-        // Sync from cloud if backend connected
-        if (AppState.settings.apiUrl) {
-          await this.syncFromCloud(true);
-        }
-
-        if (AppState.products.length === 0) {
-          AppState.products = [...SEED_DATA.products];
-          AppState.categories = [...SEED_DATA.categories];
-          AppState.memos = [...SEED_DATA.memos];
-          AppState.teamMembers = [...SEED_DATA.teamMembers];
-
-          if (AppState.currentUser.role === 'staff') {
-            AppState.products = AppState.products.map(p => ({ ...p, purchasePrice: 0, packagingCost: 0 }));
-            AppState.memos = AppState.memos.map(m => ({ ...m, orderCost: 0, orderProfit: 0 }));
-            AppState.teamMembers = [];
-          }
-        }
-
-        Storage.save();
-        this.renderAll();
-        this.initMemoForm();
-        this.navigateTo('dashboard');
-
-        if (passwordInput) passwordInput.value = '';
-        showToast(`Welcome back, ${AppState.currentUser.name}!`, 'success', 3500);
-      } finally {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Sign In to Dashboard';
-        }
+        await sendPasswordResetEmail(auth, email);
+        showToast(`Password reset link sent to ${email}. Open that email (check spam too) and set a new password.`, 'success', 7000);
+      } catch (err) {
+        showToast(`Could not send reset link: ${err.message}`, 'error', 6000);
       }
     },
 
-    /**
-     * Setup Guide Modal
-     */
-    openSetupGuideModal() {
-      document.getElementById('setupGuideModal').classList.add('open');
+    /* -------- Own password change (previous password required) -------- */
+    openChangePasswordModal() {
+      ['changePassCurrent', 'changePassNew', 'changePassConfirm'].forEach(id => {
+        const el = document.getElementById(id); if (el) el.value = '';
+      });
+      document.getElementById('changePasswordModal')?.classList.add('open');
     },
 
-    closeSetupGuideModal() {
-      document.getElementById('setupGuideModal').classList.remove('open');
+    closeChangePasswordModal() {
+      document.getElementById('changePasswordModal')?.classList.remove('open');
+    },
+
+    async changeOwnPassword() {
+      const current = document.getElementById('changePassCurrent').value;
+      const next = document.getElementById('changePassNew').value;
+      const confirmPass = document.getElementById('changePassConfirm').value;
+      if (!auth.currentUser) { showToast('Please log in first.', 'warning'); return; }
+      if (!current) { showToast('Enter your previous (current) password first.', 'warning'); return; }
+      if (next.length < 6) { showToast('New password must be at least 6 characters.', 'warning'); return; }
+      if (next !== confirmPass) { showToast('New password and confirm password do not match.', 'warning'); return; }
+      if (next === current) { showToast('New password must be different from the previous password.', 'warning'); return; }
+      try {
+        const credential = EmailAuthProvider.credential(auth.currentUser.email, current);
+        await reauthenticateWithCredential(auth.currentUser, credential);
+        await updatePassword(auth.currentUser, next);
+        this.closeChangePasswordModal();
+        showToast('Password changed successfully. Use the new password next time you log in.', 'success', 6000);
+      } catch (err) {
+        const msg = (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password')
+          ? 'Previous password is wrong. Please check and try again.'
+          : err.message;
+        showToast(`Password change failed: ${msg}`, 'error', 6000);
+      }
     },
 
     /**

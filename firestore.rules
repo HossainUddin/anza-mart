@@ -1,0 +1,74 @@
+rules_version = '2';
+// ANZA MART Firestore security rules.
+// Publish: Firebase console > Firestore Database > Rules > paste > Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function myProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function active() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && myProfile().status == 'active';
+    }
+    function admin() { return active() && myProfile().role == 'admin'; }
+
+    // Team profiles: a member can read only their own; admins manage all.
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if admin();
+    }
+
+    // Products: everyone active reads; only admin creates/deletes/edits.
+    // Staff may only decrease stock (when creating a memo), never below 0,
+    // and may not change any other field.
+    match /products/{id} {
+      allow read: if active();
+      allow create, delete: if admin();
+      allow update: if admin()
+        || (active()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock'])
+            && request.resource.data.stock is number
+            && request.resource.data.stock >= 0
+            && request.resource.data.stock < resource.data.stock);
+    }
+
+    // Purchase/packaging costs: admin only. Staff never receive these.
+    match /productCosts/{id} {
+      allow read, write: if admin();
+    }
+
+    match /categories/{id} {
+      allow read: if active();
+      allow write: if admin();
+    }
+
+    // Memos contain no cost/profit fields. Active staff/admin create them;
+    // afterwards only the status field may change (admin may delete).
+    match /memos/{id} {
+      allow read, create: if active();
+      allow update: if active()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'];
+      allow delete: if admin();
+    }
+
+    // Order cost/profit: admin only.
+    match /memoFinancials/{id} {
+      allow read, write: if admin();
+    }
+
+    // Shop settings + theme: active members read, admin writes.
+    match /settings/{id} {
+      allow read: if active();
+      allow write: if admin();
+    }
+
+    // Everything else is denied.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,7 +1,7 @@
 {
   "name": "anza-mart",
   "version": "1.0.0",
-  "description": "An exclusive, high-performance web application designed for **ANZA MART**, an upscale business operating in **Bangladesh**. Built with a **Deep Midnight Navy (`#0F172A`)** and **Champagne Gold (`#D4AF37`)** luxury minimalist aesthetic, this portal integrates **Google Sheets** as a cloud database and **Google Apps Script** as a serverless REST backend.",
+  "description": "ANZA MART product and order memo management system. Firebase Auth + Firestore backend, theme colours editable by hex code in Settings.",
   "main": "script.js",
   "scripts": {
     "build:css": "tailwindcss -i ./src/input.css -o ./dist/output.css --minify",

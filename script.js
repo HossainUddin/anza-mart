@@ -1194,9 +1194,10 @@ function applyTheme(theme) {
               <span class="cat-badge absolute bottom-3 left-3 z-10">${this.escapeHtml(p.category)}</span>
               <span class="stock-badge ${stockClass} absolute top-3 right-3 z-10"><span class="stock-dot"></span>${stockLabel}</span>
               ${p.imageUrl ? `
-                <button type="button" class="copy-image-btn absolute bottom-3 right-3 z-10" onclick="App.copyProductImage('${p.id}', this)" title="Copy product image to clipboard (PC only)">
-                  <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path stroke-linecap="round" d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                  <span>Copy Image</span>
+                <button type="button" class="copy-image-btn absolute top-3 left-3 z-10" onclick="App.copyProductImage('${p.id}', this)" title="Copy product image to clipboard (PC only)" aria-label="Copy product image">
+                  <svg class="copy-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path stroke-linecap="round" d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="copy-check-icon" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>
+                  <span class="copy-label">Copy Image</span>
                 </button>
               ` : ''}
               ${p.imageUrl ? `
@@ -1279,7 +1280,7 @@ function applyTheme(theme) {
       const url = product && product.imageUrl;
       if (!url) { showToast('This product has no image to copy.', 'warning'); return; }
 
-      const label = btn ? btn.querySelector('span') : null;
+      const label = btn ? btn.querySelector('.copy-label') : null;
       const originalLabel = label ? label.textContent : '';
       if (btn) btn.disabled = true;
       if (label) label.textContent = 'Copying…';
@@ -1331,18 +1332,24 @@ function applyTheme(theme) {
           }
         }
         showToast('Image copied', 'success');
-        if (label) label.textContent = 'Copied ✓';
+        if (btn) btn.classList.add('is-copied');
+        if (label) label.textContent = 'Copied';
       } catch (err) {
         // Likely CORS (image host does not allow reading) — copy the link instead.
         try {
           await navigator.clipboard.writeText(url);
+          if (btn) btn.classList.add('is-copied');
+          if (label) label.textContent = 'Link Copied';
           showToast('Could not copy the image directly (blocked by the image host) — image link copied instead.', 'warning', 5000);
         } catch (e2) {
           showToast('Could not copy image or link. Please right-click the image and choose Copy image.', 'error', 5000);
         }
       } finally {
         if (btn) btn.disabled = false;
-        if (label) setTimeout(() => { label.textContent = originalLabel; }, 1600);
+        setTimeout(() => {
+          if (label) label.textContent = originalLabel;
+          if (btn) btn.classList.remove('is-copied');
+        }, 1600);
       }
     },
 

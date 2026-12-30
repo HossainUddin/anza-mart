@@ -47,7 +47,7 @@
    */
   const Branding = {
     DEFAULT_NAME: 'ANZA MART',
-    DEFAULT_LOGO: 'src/image/logo.png',
+    DEFAULT_LOGO: 'src/Image/Logo.png',
 
     getName() {
       return (AppState.settings && AppState.settings.shop_name && AppState.settings.shop_name.trim())

@@ -1503,3 +1503,40 @@ html[data-mode="dark"] .zone-grid .zone-option-card.selected {
     padding-left: 0.65rem !important; padding-right: 2rem !important;
   }
 }
+
+/* ---- Mode toggle: reliable tap on phones ---- */
+.mode-toggle-btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  position: relative; z-index: 2; flex: none;
+}
+.mode-toggle-btn svg, .mode-toggle-btn .mode-toggle-label { pointer-events: none; }
+
+/* ---- Create Memo summary: compact Discount/Advance stepper on mobile ---- */
+@media (max-width: 767px) {
+  .discount-row { flex-wrap: nowrap; gap: 0.6rem; }
+  .discount-row-label {
+    font-size: 0.8rem; white-space: nowrap; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .discount-row .num-stepper { gap: 0.3rem; flex: none; align-items: center; }
+  .discount-row .num-step-btn {
+    width: 2.25rem; min-width: 2.25rem; height: 2.25rem; min-height: 2.25rem;
+    padding: 0 !important; font-size: 1.05rem; border-radius: 10px;
+  }
+  .discount-row #memoDiscountInput {
+    width: 4.4rem; min-width: 0; height: 2.25rem; min-height: 2.25rem !important;
+    padding: 0.25rem 0.4rem !important; font-size: 0.9rem !important;
+    text-align: center; border-radius: 10px;
+  }
+}
+
+/* Custom dropdown popup: never wider than viewport minus 12px margins;
+   JS (positionMenu) sets exact width/left clamped to the screen. */
+.custom-dropdown-menu {
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+}
+.custom-dropdown-option > span {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}

@@ -3,6 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Declare light+dark support so Android Chrome's Auto Dark Mode does
+         not force-darken the light theme (toggle looked stuck dark on
+         phones: site switched, browser re-darkened it). -->
+    <meta name="color-scheme" content="light dark" />
     <title>ANZA MART | Luxury Product & Order Memo Management</title>
     <meta
       name="description"
@@ -36,7 +40,7 @@
         });
       } catch (e) {}
     </script>
-    <link rel="stylesheet" href="dist/output.css?v=20261231f" />
+    <link rel="stylesheet" href="dist/output.css?v=20261231g" />
     <link rel="icon" href="src/Image/Logo.png" />
   </head>
   <body
@@ -1236,8 +1240,8 @@
                     </div>
                   </div>
 
-                  <div class="flex justify-between items-center text-slate-300">
-                    <span>Discount / Advance</span>
+                  <div class="discount-row flex justify-between items-center text-slate-300">
+                    <span class="discount-row-label">Discount / Advance</span>
                     <input
                       type="number"
                       id="memoDiscountInput"
@@ -2808,6 +2812,6 @@ Thank you for your patronage with ANZA MART. Please check your items in front of
     <!-- Print-only invoice area (filled by App.printMemoObject) -->
     <div id="printInvoiceArea" class="hidden"></div>
 
-    <script type="module" src="script.js?v=20261231f"></script>
+    <script type="module" src="script.js?v=20261231g"></script>
   </body>
 </html>

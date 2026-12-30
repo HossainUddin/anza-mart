@@ -48,9 +48,20 @@ const DARK_OVERRIDES = {
   background: '#1A120C', surface: '#33261B', text: '#F7F0E1',
   muted: '#D8C6AC', border: '#5C4633'
 };
-function getMode() {
+/* In-memory mode is the source of truth once the page loads. Reading
+   localStorage on every applyTheme() meant a failed setItem (storage
+   full/blocked on the phone) silently reverted the toggle to the old
+   stored mode — stuck dark. Persisting is now best-effort only. */
+let currentMode = (() => {
   try { return localStorage.getItem('anza_mode') === 'dark' ? 'dark' : 'light'; }
   catch (e) { return document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light'; }
+})();
+function getMode() { return currentMode; }
+function setMode(mode) {
+  currentMode = mode === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.mode = currentMode;
+  try { localStorage.setItem('anza_mode', currentMode); } catch (e) {}
+  return currentMode;
 }
 function syncModeButtons() {
   const dark = getMode() === 'dark';
@@ -567,12 +578,28 @@ function applyTheme(theme) {
         if (els[activeIndex]) els[activeIndex].scrollIntoView({ block: 'nearest' });
       }
 
+      /* Clamp the popup inside the viewport (12px margins): it is wider
+         than a narrow trigger (e.g. All Statuses on mobile), and plain
+         right:0 pushed its left edge off-screen. */
+      function positionMenu() {
+        const margin = 12;
+        const vw = document.documentElement.clientWidth;
+        const btnRect = btn.getBoundingClientRect();
+        const wrapRect = wrap.getBoundingClientRect();
+        const width = Math.min(Math.max(btnRect.width, 200), vw - margin * 2);
+        const left = Math.max(margin, Math.min(btnRect.left, vw - margin - width));
+        menu.style.width = width + 'px';
+        menu.style.maxWidth = 'calc(100vw - 24px)';
+        menu.style.left = (left - wrapRect.left) + 'px';
+        menu.style.right = 'auto';
+      }
       function open() {
         document.querySelectorAll('.custom-dropdown-menu:not([hidden])').forEach((m) => {
           if (m !== menu) { m.hidden = true; }
         });
         syncFromSelect();
         menu.hidden = false;
+        positionMenu();
         btn.setAttribute('aria-expanded', 'true');
         wrap.classList.add('is-open');
         setActive(Math.max(0, sel.selectedIndex));
@@ -613,6 +640,7 @@ function applyTheme(theme) {
       document.addEventListener('click', (e) => {
         if (!menu.hidden && !wrap.contains(e.target)) close(false);
       });
+      window.addEventListener('resize', () => { if (!menu.hidden) positionMenu(); });
 
       new MutationObserver(syncFromSelect).observe(sel, { childList: true });
       sel.addEventListener('change', syncFromSelect);
@@ -3454,9 +3482,7 @@ function applyTheme(theme) {
     },
 
     toggleMode() {
-      const next = getMode() === 'dark' ? 'light' : 'dark';
-      try { localStorage.setItem('anza_mode', next); } catch (e) {}
-      document.documentElement.dataset.mode = next;
+      setMode(getMode() === 'dark' ? 'light' : 'dark');
       applyTheme(AppState.settings.theme);
       syncModeButtons();
     },

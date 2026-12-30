@@ -827,6 +827,12 @@ function applyTheme(theme) {
       document.querySelectorAll('.nav-tab-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === tabName);
       });
+      const moreTabs = ['categories', 'vendors', 'team', 'settings'];
+      document.querySelectorAll('[data-bottom-tab]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.bottomTab === tabName ||
+          (btn.dataset.bottomTab === 'more' && moreTabs.includes(tabName)));
+      });
+      this.closeMoreSheet();
 
       // Update Panes
       document.querySelectorAll('.tab-pane').forEach(pane => {
@@ -846,6 +852,15 @@ function applyTheme(theme) {
       if (tabName === 'settings') this.populateSettingsForm();
 
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+
+    toggleMoreSheet() {
+      const sheet = document.getElementById('moreSheet');
+      if (sheet) sheet.hidden = !sheet.hidden;
+    },
+    closeMoreSheet() {
+      const sheet = document.getElementById('moreSheet');
+      if (sheet) sheet.hidden = true;
     },
 
     /**
@@ -974,14 +989,14 @@ function applyTheme(theme) {
 
       recentBody.innerHTML = recentMemos.map(m => `
         <tr class="hover:bg-navy-700/40 transition-colors">
-          <td class="py-3 px-4 font-mono font-bold text-gold-300">${m.memoId}</td>
-          <td class="py-3 px-4 text-slate-400 text-xs">${formatDate(m.date)}</td>
-          <td class="py-3 px-4 font-medium text-slate-100">${this.escapeHtml(m.customerName)}</td>
-          <td class="py-3 px-4 text-slate-400 text-xs">${this.escapeHtml(m.customerPhone || 'N/A')}</td>
-          <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-gold-dim text-gold-300 border border-gold-border/60">${m.deliveryZone}</span></td>
-          <td class="py-3 px-4 font-bold text-gold-400">${formatMoney(m.grandTotal)}</td>
-          <td class="py-3 px-4">${this.getStatusBadgeHtml(m.status)}</td>
-          <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+          <td data-label="Memo" class="py-3 px-4 font-mono font-bold text-gold-300">${m.memoId}</td>
+          <td data-label="Date" class="py-3 px-4 text-slate-400 text-xs">${formatDate(m.date)}</td>
+          <td data-label="Customer" class="py-3 px-4 font-medium text-slate-100">${this.escapeHtml(m.customerName)}</td>
+          <td data-label="Phone" class="py-3 px-4 text-slate-400 text-xs">${this.escapeHtml(m.customerPhone || 'N/A')}</td>
+          <td data-label="Zone" class="py-3 px-4"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-gold-dim text-gold-300 border border-gold-border/60">${m.deliveryZone}</span></td>
+          <td data-label="Total" class="py-3 px-4 font-bold text-gold-400">${formatMoney(m.grandTotal)}</td>
+          <td data-label="Status" class="py-3 px-4">${this.getStatusBadgeHtml(m.status)}</td>
+          <td data-label="Action" class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
             <button class="px-2.5 py-1 rounded-md text-xs font-semibold bg-navy-700 hover:bg-navy-600 text-slate-200 border border-navy-border transition-all cursor-pointer" onclick="App.viewMemoDetails('${m.memoId}')">View</button>
             <button class="btn-copy inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-gold-dim hover:bg-gold-500 text-gold-200 hover:text-navy-950 border border-gold-border hover:border-gold-500 transition-all cursor-pointer" onclick="App.copyMemoById('${m.memoId}')" title="Copy customer memo text">
               <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
@@ -2030,6 +2045,8 @@ function applyTheme(theme) {
       if (subtotalDisplay) subtotalDisplay.textContent = formatMoney(subtotal);
       if (deliveryDisplay) deliveryDisplay.textContent = formatMoney(validItems.length > 0 ? deliveryCharge : 0);
       if (grandTotalDisplay) grandTotalDisplay.textContent = formatMoney(grandTotal);
+      const stickyTotal = document.getElementById('memoStickyTotalDisplay');
+      if (stickyTotal) stickyTotal.textContent = formatMoney(grandTotal);
       if (totalCostDisplay) totalCostDisplay.textContent = formatMoney(totalCost);
       if (netProfitDisplay) netProfitDisplay.textContent = formatMoney(netProfit);
     },
@@ -2254,18 +2271,18 @@ function applyTheme(theme) {
 
       body.innerHTML = filtered.map(m => `
         <tr class="hover:bg-navy-700/40 transition-colors">
-          <td class="py-3 px-4 font-mono font-bold text-gold-300">${m.memoId}</td>
-          <td class="py-3 px-4 text-slate-400 text-xs">${formatDate(m.date)}</td>
-          <td class="py-3 px-4 font-medium text-slate-100">${this.escapeHtml(m.customerName)}</td>
-          <td class="py-3 px-4 text-slate-400 text-xs">${this.escapeHtml(m.customerPhone || 'N/A')}</td>
-          <td class="py-3 px-4 text-slate-300 text-xs max-w-[200px] truncate" title="${this.escapeHtml(m.deliveryAddress)}">
+          <td data-label="Memo" class="py-3 px-4 font-mono font-bold text-gold-300">${m.memoId}</td>
+          <td data-label="Date" class="py-3 px-4 text-slate-400 text-xs">${formatDate(m.date)}</td>
+          <td data-label="Customer" class="py-3 px-4 font-medium text-slate-100">${this.escapeHtml(m.customerName)}</td>
+          <td data-label="Phone" class="py-3 px-4 text-slate-400 text-xs">${this.escapeHtml(m.customerPhone || 'N/A')}</td>
+          <td data-label="Address" class="py-3 px-4 text-slate-300 text-xs max-w-[200px] truncate" title="${this.escapeHtml(m.deliveryAddress)}">
             ${this.escapeHtml(m.deliveryAddress)}
           </td>
-          <td class="py-3 px-4 font-bold text-gold-400">${formatMoney(m.grandTotal)}</td>
-          <td class="py-3 px-4">
+          <td data-label="Total" class="py-3 px-4 font-bold text-gold-400">${formatMoney(m.grandTotal)}</td>
+          <td data-label="Status" class="py-3 px-4">
             ${this.getStatusSelectHtml(m.memoId, m.status)}
           </td>
-          <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+          <td data-label="Action" class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
             <button class="px-2.5 py-1 rounded-md text-xs font-semibold bg-navy-700 hover:bg-navy-600 text-slate-200 border border-navy-border transition-all cursor-pointer" onclick="App.viewMemoDetails('${m.memoId}')">Details</button>
             <button class="btn-copy inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-gold-dim hover:bg-gold-500 text-gold-200 hover:text-navy-950 border border-gold-border hover:border-gold-500 transition-all cursor-pointer" onclick="App.copyMemoById('${m.memoId}')" title="Copy customer memo text">
               <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
@@ -2734,9 +2751,9 @@ function applyTheme(theme) {
         const active = u.status === 'active';
         return `
         <tr class="hover:bg-navy-700/40 transition-colors">
-          <td class="py-3 px-4 font-mono text-xs text-gold-300 break-all max-w-[140px]">${this.escapeHtml(u.id)}</td>
-          <td class="py-3 px-4 font-medium text-slate-100">${this.escapeHtml(u.name)}${isSelf ? ' <span class="text-[10px] text-gold-400 font-bold">(You)</span>' : ''}</td>
-          <td class="py-3 px-4 text-slate-400 text-xs">${this.escapeHtml(u.email)}</td>
+          <td data-label="ID" class="team-id-cell py-3 px-4 font-mono text-xs text-gold-300" title="${this.escapeHtml(u.id)}">${this.escapeHtml(u.id.length > 10 ? u.id.slice(0, 8) + '…' : u.id)}</td>
+          <td data-label="Name" class="py-3 px-4 font-medium text-slate-100">${this.escapeHtml(u.name)}${isSelf ? ' <span class="text-[10px] text-gold-400 font-bold">(You)</span>' : ''}</td>
+          <td data-label="Email" class="py-3 px-4 text-slate-400 text-xs">${this.escapeHtml(u.email)}</td>
           <td class="py-3 px-4">
             <select class="bg-navy-700 border border-navy-border rounded-lg px-2 py-1 text-xs font-semibold text-slate-100 focus:outline-none focus:border-gold-500 cursor-pointer"
               onchange="App.changeMemberRole('${u.id}', this.value)" ${isSelf ? 'disabled title="You cannot change your own role"' : ''}>
@@ -2745,8 +2762,8 @@ function applyTheme(theme) {
             </select>
           </td>
           <td class="py-3 px-4"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${active ? 'bg-emerald-500/15 text-emerald-700 border border-emerald-500/30' : 'bg-rose-500/15 text-rose-600 border border-rose-500/30'}">${this.escapeHtml(u.status)}</span></td>
-          <td class="py-3 px-4 text-slate-400 text-xs">${formatDate(u.createdAt)}</td>
-          <td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
+          <td data-label="Created" class="py-3 px-4 text-slate-400 text-xs">${formatDate(u.createdAt)}</td>
+          <td data-label="Action" class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
             <button class="px-2.5 py-1 rounded-md text-xs font-semibold bg-navy-700 hover:bg-navy-600 text-slate-200 border border-navy-border transition-all cursor-pointer" onclick="App.sendMemberPasswordReset('${u.id}')" title="Email a password reset link to this member">Reset Password</button>
             ${isSelf ? '<span class="text-xs text-slate-500 font-mono">You</span>' : `
               <button class="px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/30 text-amber-700 border border-amber-500/30 transition-all cursor-pointer" onclick="App.toggleMemberStatus('${u.id}')">${active ? 'Deactivate' : 'Reactivate'}</button>

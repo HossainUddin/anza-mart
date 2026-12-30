@@ -40,6 +40,11 @@ service cloud.firestore {
       allow read, write: if admin();
     }
 
+    // Vendors (suppliers): admin only. Staff never receive these.
+    match /vendors/{id} {
+      allow read, write: if admin();
+    }
+
     match /categories/{id} {
       allow read: if active();
       allow write: if admin();

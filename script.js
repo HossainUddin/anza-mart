@@ -100,6 +100,8 @@ function applyTheme(theme) {
     categories: [],
     memos: [],
     teamMembers: [],
+    vendors: [],
+    currentVendorFilter: 'all',
     settings: {
       theme: Object.assign({}, DEFAULT_THEME),
       shop_name: 'ANZA MART',
@@ -260,7 +262,7 @@ function applyTheme(theme) {
         if (AppState.settings.memo_prefix === 'RH' || !AppState.settings.memo_prefix) AppState.settings.memo_prefix = 'AM';
         AppState.currentUser = null;
         AppState.products = []; AppState.categories = [];
-        AppState.memos = []; AppState.teamMembers = [];
+        AppState.memos = []; AppState.teamMembers = []; AppState.vendors = [];
       } catch (e) { console.warn('Storage load error:', e); }
       applyTheme(AppState.settings.theme);
     },
@@ -305,8 +307,9 @@ function applyTheme(theme) {
       jobs.push(getDocs(collection(db, 'productCosts')));
       jobs.push(getDocs(collection(db, 'memoFinancials')));
       jobs.push(getDocs(collection(db, 'users')));
+      jobs.push(getDocs(collection(db, 'vendors')));
     }
-    const [prodSnap, catSnap, memoSnap, settingsSnap, costSnap, finSnap, userSnap] = await Promise.all(jobs);
+    const [prodSnap, catSnap, memoSnap, settingsSnap, costSnap, finSnap, userSnap, vendorSnap] = await Promise.all(jobs);
 
     const costs = {};
     if (costSnap) costSnap.forEach(d => { costs[d.id] = d.data(); });
@@ -316,7 +319,9 @@ function applyTheme(theme) {
         id: d.id, name: p.name || '', category: p.category || '', imageUrl: p.imageUrl || '',
         sellingPrice: num(p.sellingPrice), stock: num(p.stock), createdAt: toIso(p.createdAt),
         purchasePrice: admin ? num(c.purchasePrice) : 0,
-        packagingCost: admin ? num(c.packagingCost) : 0
+        packagingCost: admin ? num(c.packagingCost) : 0,
+        vendorId: admin ? (c.vendorId || '') : '',
+        vendorName: admin ? (c.vendorName || '') : ''
       };
     }).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
@@ -366,6 +371,11 @@ function applyTheme(theme) {
     } else {
       AppState.teamMembers = [];
     }
+
+    AppState.vendors = (admin && vendorSnap) ? vendorSnap.docs.map(d => {
+      const v = d.data();
+      return { id: d.id, name: v.name || '', phone: v.phone || '', note: v.note || '', createdAt: toIso(v.createdAt) };
+    }).sort((a, b) => a.name.localeCompare(b.name)) : [];
 
     if (admin) await recomputeMissingFinancials(fins);
     Storage.save();
@@ -831,6 +841,7 @@ function applyTheme(theme) {
       if (tabName === 'createMemo') this.renderMemoCreationOptions();
       if (tabName === 'memos') this.renderMemos();
       if (tabName === 'categories') this.renderCategories();
+      if (tabName === 'vendors') this.renderVendors();
       if (tabName === 'team') this.renderTeam();
       if (tabName === 'settings') this.populateSettingsForm();
 
@@ -864,6 +875,9 @@ function applyTheme(theme) {
       const categoriesTab = document.getElementById('categoriesNavTab');
       if (categoriesTab) categoriesTab.style.display = isAdmin ? 'block' : 'none';
 
+      const vendorsTab = document.getElementById('vendorsNavTab');
+      if (vendorsTab) vendorsTab.style.display = isAdmin ? 'block' : 'none';
+
       const profitCard = document.getElementById('kpiProfitCard');
       if (profitCard) profitCard.style.display = isAdmin ? 'block' : 'none';
 
@@ -874,7 +888,7 @@ function applyTheme(theme) {
         el.style.display = isAdmin ? '' : 'none';
       });
 
-      if (!isAdmin && ['team', 'settings', 'categories'].includes(AppState.activeTab)) {
+      if (!isAdmin && ['team', 'settings', 'categories', 'vendors'].includes(AppState.activeTab)) {
         this.navigateTo('dashboard');
       }
     },
@@ -886,6 +900,7 @@ function applyTheme(theme) {
       this.renderDashboard();
       this.renderProducts();
       this.renderCategories();
+      this.renderVendors();
       this.renderMemos();
       this.renderTeam();
       this.renderMemoCreationOptions();
@@ -996,14 +1011,18 @@ function applyTheme(theme) {
         `).join('');
       }
 
+      const isAdminUser = AppState.currentUser && AppState.currentUser.role === 'admin';
+      this.populateVendorFilter();
       const query = (AppState.searchQueries.products || '').toLowerCase().trim();
       const filtered = AppState.products.filter(p => {
         const matchesCategory = AppState.currentCategoryFilter === 'all' || p.category === AppState.currentCategoryFilter;
+        const matchesVendor = !isAdminUser || AppState.currentVendorFilter === 'all' ||
+          (AppState.currentVendorFilter === '__none' ? !p.vendorId : p.vendorId === AppState.currentVendorFilter);
         const matchesSearch = !query || 
           p.name.toLowerCase().includes(query) || 
           (p.category && p.category.toLowerCase().includes(query)) ||
           p.id.toLowerCase().includes(query);
-        return matchesCategory && matchesSearch;
+        return matchesCategory && matchesVendor && matchesSearch;
       });
 
       if (filtered.length === 0) {
@@ -1069,6 +1088,10 @@ function applyTheme(theme) {
                       <span>Packaging:</span>
                       <span class="price-val">${formatMoney(packaging)}</span>
                     </div>
+                    <div class="price-row vendor-row">
+                      <span>Vendor:</span>
+                      <span class="price-val vendor-name">${this.escapeHtml(p.vendorName || '—')}</span>
+                    </div>
                   ` : ''}
                   <div class="price-row price-row-main ${isAdmin ? 'has-divider' : ''}">
                     <span>Selling Price:</span>
@@ -1115,6 +1138,129 @@ function applyTheme(theme) {
       this.renderProducts();
     },
 
+    filterProductsByVendor(vendorId) {
+      AppState.currentVendorFilter = vendorId;
+      this.renderProducts();
+    },
+
+    populateVendorFilter() {
+      const sel = document.getElementById('productVendorFilter');
+      if (!sel) return;
+      const cur = AppState.currentVendorFilter || 'all';
+      sel.innerHTML = '<option value="all">All Vendors</option>' +
+        AppState.vendors.map(v => `<option value="${this.escapeHtml(v.id)}">${this.escapeHtml(v.name)}</option>`).join('') +
+        '<option value="__none">No Vendor</option>';
+      sel.value = [...sel.options].some(o => o.value === cur) ? cur : 'all';
+      AppState.currentVendorFilter = sel.value;
+    },
+
+    populateVendorSelect(selectedId) {
+      const sel = document.getElementById('prodFormVendor');
+      if (!sel) return;
+      sel.innerHTML = '<option value="">— No vendor —</option>' +
+        AppState.vendors.map(v => `<option value="${this.escapeHtml(v.id)}">${this.escapeHtml(v.name)}</option>`).join('') +
+        '<option value="__new__">+ Add new vendor…</option>';
+      sel.value = selectedId || '';
+      this.handleProdVendorChange(sel.value);
+    },
+
+    handleProdVendorChange(val) {
+      const box = document.getElementById('prodNewVendorFields');
+      if (box) box.classList.toggle('hidden', val !== '__new__');
+    },
+
+    renderVendors() {
+      const container = document.getElementById('vendorsGridContainer');
+      if (!container) return;
+      if (!AppState.vendors.length) {
+        container.innerHTML = `<div class="col-span-full text-center py-12 px-4 bg-navy-800 border border-dashed border-navy-border rounded-xl">
+          <p class="text-base font-semibold text-gold-100 mb-1">No vendors yet</p>
+          <p class="text-xs text-slate-400 mb-4">Add the suppliers you buy products from, then pick a vendor on each product.</p>
+          <button class="inline-flex items-center gap-1.5 font-semibold px-3.5 py-2 rounded-lg text-xs bg-gradient-to-r from-gold-500 to-gold-700 text-navy-950 cursor-pointer" onclick="App.openVendorModal()">+ Add Vendor</button></div>`;
+        return;
+      }
+      container.innerHTML = AppState.vendors.map(v => {
+        const count = AppState.products.filter(p => p.vendorId === v.id).length;
+        return `<div class="category-card vendor-card bg-navy-700 border border-gold-cardBorder rounded-xl p-5 shadow-card flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between gap-3 pb-3 mb-3 border-b border-navy-border">
+              <span class="font-serif font-bold text-gold-200 text-base">${this.escapeHtml(v.name)}</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gold-dim text-gold-400 border border-gold-border whitespace-nowrap">${count} Products</span>
+            </div>
+            ${v.phone ? `<p class="text-sm text-slate-300 mb-1">📞 <a class="vendor-phone" href="tel:${this.escapeHtml(v.phone)}">${this.escapeHtml(v.phone)}</a></p>` : ''}
+            ${v.note ? `<p class="text-xs text-slate-400 leading-relaxed">${this.escapeHtml(v.note)}</p>` : ''}
+          </div>
+          <div class="flex justify-end gap-2 pt-4 mt-4 border-t border-navy-border/40">
+            <button class="px-3 py-1 rounded-lg text-xs font-semibold bg-navy-600 hover:bg-navy-500 text-slate-200 border border-navy-border cursor-pointer" onclick="App.openVendorModal('${v.id}')">Edit</button>
+            <button class="px-3 py-1 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 cursor-pointer" onclick="App.deleteVendor('${v.id}')">Delete</button>
+          </div>
+        </div>`;
+      }).join('');
+    },
+
+    openVendorModal(id) {
+      const v = id ? AppState.vendors.find(x => x.id === id) : null;
+      document.getElementById('vendorModalTitle').textContent = v ? 'Edit Vendor' : 'Add Vendor';
+      document.getElementById('vendorFormId').value = v ? v.id : '';
+      document.getElementById('vendorFormName').value = v ? v.name : '';
+      document.getElementById('vendorFormPhone').value = v ? (v.phone || '') : '';
+      document.getElementById('vendorFormNote').value = v ? (v.note || '') : '';
+      document.getElementById('vendorModal').classList.add('open');
+    },
+
+    closeVendorModal() {
+      document.getElementById('vendorModal').classList.remove('open');
+    },
+
+    async saveVendor() {
+      if (!isAdmin()) { showToast('Unauthorized: Administrator privilege required.', 'error'); return; }
+      const id = document.getElementById('vendorFormId').value;
+      const name = document.getElementById('vendorFormName').value.trim();
+      const phone = document.getElementById('vendorFormPhone').value.trim();
+      const note = document.getElementById('vendorFormNote').value.trim();
+      if (!name) { showToast('Please enter the vendor name.', 'warning'); return; }
+      const existing = id ? AppState.vendors.find(v => v.id === id) : null;
+      const vendor = { id: id || newId('VEND'), name, phone, note, createdAt: existing ? existing.createdAt : new Date().toISOString() };
+      try {
+        await setDoc(doc(db, 'vendors', vendor.id), vendor, { merge: true });
+        // Keep the denormalized vendorName on products in sync after a rename.
+        if (existing && existing.name !== name) {
+          const affected = AppState.products.filter(p => p.vendorId === vendor.id);
+          if (affected.length) {
+            const batch = writeBatch(db);
+            affected.forEach(p => batch.set(doc(db, 'productCosts', p.id), { vendorName: name }, { merge: true }));
+            await batch.commit();
+            affected.forEach(p => { p.vendorName = name; });
+          }
+        }
+      } catch (err) { showToast(`Save failed: ${err.message}`, 'error', 5000); return; }
+      if (existing) Object.assign(existing, vendor); else AppState.vendors.push(vendor);
+      AppState.vendors.sort((a, b) => a.name.localeCompare(b.name));
+      this.closeVendorModal();
+      this.renderVendors();
+      this.renderProducts();
+      showToast(`Vendor "${name}" saved.`, 'success');
+    },
+
+    async deleteVendor(id) {
+      if (!isAdmin()) { showToast('Unauthorized: Administrator privilege required.', 'error'); return; }
+      const v = AppState.vendors.find(x => x.id === id);
+      if (!v) return;
+      const count = AppState.products.filter(p => p.vendorId === id).length;
+      if (count > 0) {
+        alert(`Cannot delete vendor "${v.name}" because ${count} product(s) still use it. Change those products to another vendor first.`);
+        return;
+      }
+      if (!confirm(`Delete vendor "${v.name}"?`)) return;
+      try { await deleteDoc(doc(db, 'vendors', id)); }
+      catch (err) { showToast(`Failed to delete: ${err.message}`, 'error', 5000); return; }
+      AppState.vendors = AppState.vendors.filter(x => x.id !== id);
+      if (AppState.currentVendorFilter === id) AppState.currentVendorFilter = 'all';
+      this.renderVendors();
+      this.renderProducts();
+      showToast('Vendor removed.', 'info');
+    },
+
     handleProductSearch() {
       const input = document.getElementById('productSearchInput');
       AppState.searchQueries.products = input ? input.value : '';
@@ -1133,6 +1279,9 @@ function applyTheme(theme) {
       document.getElementById('prodFormSellingPrice').value = '';
 
       this.populateCategorySelect('prodFormCategory');
+      this.populateVendorSelect('');
+      document.getElementById('prodNewVendorName').value = '';
+      document.getElementById('prodNewVendorPhone').value = '';
       this.previewProductImage();
       this.recalculateProductModalProfit();
 
@@ -1153,6 +1302,7 @@ function applyTheme(theme) {
       document.getElementById('prodFormSellingPrice').value = prod.sellingPrice || 0;
 
       this.populateCategorySelect('prodFormCategory', prod.category);
+      this.populateVendorSelect(prod.vendorId || '');
       this.previewProductImage();
       this.recalculateProductModalProfit();
 
@@ -1238,8 +1388,29 @@ function applyTheme(theme) {
         return;
       }
 
+      // Vendor (admin-only, stored in productCosts)
+      let vendorId = document.getElementById('prodFormVendor').value || '';
+      let vendorName = '';
+      if (vendorId === '__new__') {
+        const nvName = document.getElementById('prodNewVendorName').value.trim();
+        const nvPhone = document.getElementById('prodNewVendorPhone').value.trim();
+        if (!nvName) { showToast('Please enter the new vendor name.', 'warning'); return; }
+        const nv = { id: newId('VEND'), name: nvName, phone: nvPhone, note: '', createdAt: new Date().toISOString() };
+        try { await setDoc(doc(db, 'vendors', nv.id), nv); }
+        catch (err) { showToast(`Vendor save failed: ${err.message}`, 'error', 5000); return; }
+        AppState.vendors.push(nv);
+        AppState.vendors.sort((a, b) => a.name.localeCompare(b.name));
+        vendorId = nv.id; vendorName = nv.name;
+      } else if (vendorId) {
+        const v = AppState.vendors.find(x => x.id === vendorId);
+        vendorName = v ? v.name : '';
+        if (!v) vendorId = '';
+      }
+
       const productPayload = {
         id: id || newId('PROD'),
+        vendorId,
+        vendorName,
         name,
         category,
         stock,
@@ -1257,10 +1428,10 @@ function applyTheme(theme) {
       }
       try {
         const batch = writeBatch(db);
-        const { purchasePrice: pp, packagingCost: pc, ...publicProduct } = productPayload;
+        const { purchasePrice: pp, packagingCost: pc, vendorId: vid, vendorName: vname, ...publicProduct } = productPayload;
         batch.set(doc(db, 'products', productPayload.id), publicProduct, { merge: true });
         batch.set(doc(db, 'productCosts', productPayload.id),
-          { purchasePrice: pp, packagingCost: pc }, { merge: true });
+          { purchasePrice: pp, packagingCost: pc, vendorId: vid, vendorName: vname }, { merge: true });
         await batch.commit();
       } catch (err) {
         showToast(`Save failed: ${err.message}. Changes not saved.`, 'error', 5000);
@@ -1277,6 +1448,7 @@ function applyTheme(theme) {
       Storage.save();
       this.closeProductModal();
       this.renderProducts();
+      this.renderVendors();
       this.renderDashboard();
       this.renderMemoCreationOptions();
       showToast(`Product "${name}" successfully saved.`, 'success');
@@ -2315,7 +2487,7 @@ function applyTheme(theme) {
             ${(memo.items || []).map((it, idx) => `
               <tr>
                 <td class="p-2">${idx + 1}</td>
-                <td class="p-2 font-medium">${this.escapeHtml(it.productName)}</td>
+                <td class="p-2 font-bold text-[13px]">${this.escapeHtml(it.productName)}</td>
                 <td class="p-2 text-right">৳ ${Number(it.unitPrice).toLocaleString('en-IN')}</td>
                 <td class="p-2 text-center">${it.quantity}</td>
                 <td class="p-2 text-right font-bold">৳ ${Number(it.totalPrice).toLocaleString('en-IN')}</td>
@@ -2347,12 +2519,12 @@ function applyTheme(theme) {
           </div>
         </div>
 
-        <div class="inv-footer border-t border-dashed border-slate-300 pt-4 flex justify-between items-end text-xs text-slate-500">
+        <div class="inv-footer border-t border-dashed border-slate-300 pt-4 mt-20 flex justify-between items-end text-xs text-slate-500">
           <div class="max-w-[65%]">
             <strong class="text-navy-900">Note:</strong><br>
             <span>${this.escapeHtml(footerNote)}</span>
           </div>
-          <div class="inv-sign-line text-center border-t border-slate-400 w-44 pt-1 font-semibold text-slate-700">
+          <div class="inv-sign-line text-center border-t border-slate-400 w-44 pt-1 mt-14 font-semibold text-slate-700">
             Authorized Signature
           </div>
         </div>

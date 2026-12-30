@@ -23,11 +23,13 @@
         var mode = localStorage.getItem('anza_mode') === 'dark' ? 'dark' : 'light';
         document.documentElement.dataset.mode = mode;
         var t = JSON.parse(localStorage.getItem('anza_theme') || '{}');
-        var d = {background:'#F3EFE6',surface:'#EFE6D6',primary:'#2F7A6D',accent:'#E4574D',gold:'#C6A15B',text:'#4A3428',muted:'#7A6A5C',border:'#D8CFC0'};
-        var dark = {background:'#1D1510',surface:'#2A1F17',text:'#F5EFE3',muted:'#CDBCA6',border:'#4C3A2C'};
+        var d = {background:'#F1E9D8',surface:'#FFFCF4',primary:'#2F7A6D',accent:'#E4574D',gold:'#C6A15B',text:'#3E2A1E',muted:'#6B5847',border:'#C9B696'};
+        var oldD = {background:'#F3EFE6',surface:'#EFE6D6',text:'#4A3428',muted:'#7A6A5C',border:'#D8CFC0'};
+        var dark = {background:'#1A120C',surface:'#33261B',text:'#F7F0E1',muted:'#D8C6AC',border:'#5C4633'};
         Object.keys(d).forEach(function (k) {
-          var h = (mode === 'dark' && dark[k]) ? dark[k]
-            : (/^#[0-9a-fA-F]{6}$/.test(t[k] || '') ? t[k] : d[k]);
+          var saved = /^#[0-9a-fA-F]{6}$/.test(t[k] || '') ? t[k].toUpperCase() : null;
+          if (saved && oldD[k] === saved) saved = null; /* migrate pre-fix palette */
+          var h = (mode === 'dark' && dark[k]) ? dark[k] : (saved || d[k]);
           document.documentElement.style.setProperty('--theme-' + k, h);
           document.documentElement.style.setProperty('--theme-' + k + '-rgb',
             [1,3,5].map(function (i) { return parseInt(h.slice(i, i+2), 16); }).join(' '));
@@ -48,6 +50,7 @@
       <button type="button" class="mode-toggle-btn login-mode-toggle" onclick="App.toggleMode()" aria-label="Switch to dark mode" title="Dark mode">
             <svg class="icon-moon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/></svg>
             <svg class="icon-sun" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"/></svg>
+            <span class="mode-toggle-label">Dark</span>
           </button>
       <div
         class="login-card w-full max-w-md bg-navy-800/90 backdrop-blur-xl border border-gold-border rounded-2xl p-6 sm:p-8 shadow-modal text-center relative overflow-hidden before:content-[''] before:absolute before:top-0 before:left-0 before:right-0 before:h-[3px] before:bg-gradient-to-r before:from-transparent before:via-gold-500 before:to-transparent"
@@ -222,6 +225,7 @@
           <button type="button" class="mode-toggle-btn" onclick="App.toggleMode()" aria-label="Switch to dark mode" title="Dark mode">
             <svg class="icon-moon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/></svg>
             <svg class="icon-sun" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"/></svg>
+            <span class="mode-toggle-label">Dark</span>
           </button>
           <button
             type="button"
@@ -486,6 +490,18 @@
                 </svg>
                 New Order Memo
               </button>
+            </div>
+          </div>
+
+                    <!-- Welcome hero -->
+          <div class="dash-hero">
+            <div class="dash-hero-text">
+              <p id="dashWelcomeText" class="dash-hero-welcome">Welcome back, Admin</p>
+              <p class="dash-hero-sub">ANZA MART &mdash; where every click sparks joy. Products, orders and profit, all in one place.</p>
+            </div>
+            <div class="dash-hero-badge" aria-hidden="true">
+              <span class="dash-hero-badge-top">ANZA</span>
+              <span class="dash-hero-badge-bottom">MART</span>
             </div>
           </div>
 
@@ -1215,6 +1231,8 @@
                       id="memoDiscountInput"
                       value="0"
                       min="0"
+                      step="10"
+                      inputmode="numeric"
                       oninput="App.recalculateMemoTotals()"
                       class="w-24 bg-navy-800 border border-navy-border focus:border-gold-500 rounded px-2.5 py-1 text-right text-xs text-slate-100 focus:outline-none"
                     />
@@ -1274,8 +1292,9 @@
 
               <div class="space-y-2.5 mt-6 pt-4 border-t border-navy-border">
                 <button
-                  id="btnSaveAndPrint"
-                  onclick="App.submitMemo(true)"
+                  id="btnPrintInvoice"
+                  type="button"
+                  onclick="App.printCurrentMemo()"
                   class="w-full py-3 px-4 rounded-lg font-semibold text-sm bg-gradient-to-r from-gold-500 to-gold-700 hover:from-gold-600 hover:to-gold-500 text-navy-950 shadow-gold-sm hover:shadow-gold-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer flex items-center justify-center gap-2"
                 >
                   <svg
@@ -1291,7 +1310,7 @@
                       d="M6.72 13.829c-.24-1.056-.37-2.16-.37-3.294 0-4.664 3.42-8.47 7.747-8.535 4.34-.065 7.903 3.68 7.903 8.355 0 1.157-.135 2.284-.383 3.363M6.72 13.829a8.96 8.96 0 00-2.22 5.671h14.998c-.463-2.062-1.378-3.93-2.617-5.463M6.72 13.829L9 16.5m0 0l3-3m-3 3l-3-3m12 0l-3 3m3-3l3 3"
                     />
                   </svg>
-                  Save Memo & Print Invoice
+                  Print Invoice
                 </button>
 
                 <button
@@ -1312,7 +1331,7 @@
                       d="M4.5 12.75l6 6 9-13.5"
                     />
                   </svg>
-                  Save Order Memo
+                  Save Memo
                 </button>
 
                 <button
@@ -2107,7 +2126,7 @@
                 <input
                   type="text"
                   id="settingShopPhone"
-                  value="+880 1711-000000"
+                  value="+880 1822-222306" placeholder="+880 1XXX-XXXXXX"
                   class="w-full bg-navy-700 border border-navy-border focus:border-gold-500 rounded-lg px-3.5 py-2.5 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-gold-500/20 text-sm transition-all"
                 />
               </div>
@@ -2701,6 +2720,9 @@ Thank you for your patronage with ANZA MART. Please check your items in front of
         </div>
       </div>
     </div>
+
+    <!-- Print-only invoice area (filled by App.printMemoObject) -->
+    <div id="printInvoiceArea" class="hidden"></div>
 
     <script type="module" src="script.js"></script>
   </body>

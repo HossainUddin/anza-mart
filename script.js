@@ -26,9 +26,17 @@ const auth = getAuth(fbApp);
 const db = getFirestore(fbApp);
 
 /* Default theme: colours from the AnZa Mart Facebook page. */
+/* Creamy base, near-white warm card surface (clear separation), dark-brown
+   text, teal primary actions, coral sparingly, gold as trim only. */
 const DEFAULT_THEME = {
-  background: '#F3EFE6', surface: '#EFE6D6', primary: '#2F7A6D', accent: '#E4574D',
-  gold: '#C6A15B', text: '#4A3428', muted: '#7A6A5C', border: '#D8CFC0'
+  background: '#F1E9D8', surface: '#FFFCF4', primary: '#2F7A6D', accent: '#E4574D',
+  gold: '#C6A15B', text: '#3E2A1E', muted: '#6B5847', border: '#C9B696'
+};
+/* Pre-fix palette: stored themes still carrying these exact values are
+   migrated role-by-role to the corrected defaults (custom hexes kept). */
+const OLD_DEFAULT_THEME = {
+  background: '#F3EFE6', surface: '#EFE6D6', text: '#4A3428',
+  muted: '#7A6A5C', border: '#D8CFC0'
 };
 const THEME_ROLES = Object.keys(DEFAULT_THEME);
 
@@ -37,8 +45,8 @@ const THEME_ROLES = Object.keys(DEFAULT_THEME);
    background/surface/text/muted/border with a deep warm-brown palette and
    keeps primary/accent/gold from the hex theme, so brand colours survive. */
 const DARK_OVERRIDES = {
-  background: '#1D1510', surface: '#2A1F17', text: '#F5EFE3',
-  muted: '#CDBCA6', border: '#4C3A2C'
+  background: '#1A120C', surface: '#33261B', text: '#F7F0E1',
+  muted: '#D8C6AC', border: '#5C4633'
 };
 function getMode() {
   try { return localStorage.getItem('anza_mode') === 'dark' ? 'dark' : 'light'; }
@@ -50,6 +58,8 @@ function syncModeButtons() {
     btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
     btn.title = dark ? 'Light mode' : 'Dark mode';
     btn.setAttribute('aria-pressed', String(dark));
+    const label = btn.querySelector('.mode-toggle-label');
+    if (label) label.textContent = dark ? 'Light' : 'Dark';
   });
 }
 
@@ -66,6 +76,9 @@ function hexToRgbTriplet(hex) {
 }
 function applyTheme(theme) {
   const t = Object.assign({}, DEFAULT_THEME, theme || {});
+  Object.keys(OLD_DEFAULT_THEME).forEach(role => {
+    if (normalizeHex(t[role]) === OLD_DEFAULT_THEME[role]) t[role] = DEFAULT_THEME[role];
+  });
   const root = document.documentElement;
   const dark = getMode() === 'dark';
   root.dataset.mode = dark ? 'dark' : 'light';
@@ -92,7 +105,7 @@ function applyTheme(theme) {
       shop_name: 'ANZA MART',
       shop_logo: '',
       shop_tagline: 'Luxury & Lifestyle Management',
-      shop_phone: '+880 1711-000000',
+      shop_phone: '+880 1822-222306',
       shop_address: 'Gulshan 2, Dhaka - 1212, Bangladesh',
       currency_symbol: '৳',
       delivery_inside_dhaka: '60',
@@ -453,6 +466,20 @@ function applyTheme(theme) {
   /**
    * Format Date String
    */
+  /* Bangladesh shop phone: always display with +880 country code.
+     Accepts stored values like 1822222306, 01822222306, 8801822222306 or
+     already-formatted +880 numbers; formats as +880 1822-222306. */
+  function formatBdPhone(raw) {
+    const digits = String(raw || '').replace(/\D/g, '');
+    let local = digits;
+    if (local.startsWith('880')) local = local.slice(3);
+    if (local.startsWith('0')) local = local.slice(1);
+    if (local.length === 10 && local.startsWith('1')) {
+      return `+880 ${local.slice(0, 4)}-${local.slice(4)}`;
+    }
+    return raw ? String(raw).trim() : '+880 1822-222306';
+  }
+
   function formatDate(isoOrDateStr) {
     if (!isoOrDateStr) return 'N/A';
     try {
@@ -888,6 +915,12 @@ function applyTheme(theme) {
      * Render Dashboard
      */
     renderDashboard() {
+      const welcomeEl = document.getElementById('dashWelcomeText');
+      if (welcomeEl) {
+        const name = (AppState.currentUser && AppState.currentUser.name) || 'Admin';
+        const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        welcomeEl.textContent = `Welcome back, ${name} — ${today}`;
+      }
       const totalProducts = AppState.products.length;
       const totalMemos = AppState.memos.length;
       const deliveredCount = AppState.memos.filter(m => m.status === 'Delivered').length;
@@ -994,21 +1027,22 @@ function applyTheme(theme) {
         const unitProfit = selling - totalCost;
         const marginPct = selling > 0 ? ((unitProfit / selling) * 100).toFixed(1) : 0;
 
-        let stockBadge = 'border-emerald-500/40 text-emerald-300';
-        let stockLabel = `${p.stock} in stock`;
+        let stockClass = 'is-in';
+        let stockLabel = `Stock: ${p.stock} pcs`;
         if (p.stock <= 0) {
-          stockBadge = 'border-rose-500/40 text-rose-300';
+          stockClass = 'is-out';
           stockLabel = 'Out of Stock';
         } else if (p.stock <= 5) {
-          stockBadge = 'border-amber-500/40 text-amber-300';
-          stockLabel = `${p.stock} remaining`;
+          stockClass = 'is-low';
+          stockLabel = `Low Stock: ${p.stock} pcs`;
         }
+        const profitClass = unitProfit >= 0 ? 'is-profit' : 'is-loss';
 
         return `
           <div class="product-card bg-navy-700 border border-gold-cardBorder hover:border-gold-500 rounded-xl overflow-hidden flex flex-col transition-all duration-300 hover:-translate-y-1 hover:shadow-gold-glow shadow-card group" data-id="${p.id}">
             <div class="relative w-full pt-[75%] bg-navy-850 overflow-hidden">
-              <span class="absolute top-2.5 left-2.5 z-10 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-navy-900/85 backdrop-blur-sm border border-gold-border text-gold-200">${this.escapeHtml(p.category)}</span>
-              <span class="absolute top-2.5 right-2.5 z-10 px-2 py-0.5 rounded-full text-[10px] font-bold bg-navy-900/85 backdrop-blur-sm border ${stockBadge}">${stockLabel}</span>
+              <span class="cat-badge absolute bottom-3 left-3 z-10">${this.escapeHtml(p.category)}</span>
+              <span class="stock-badge ${stockClass} absolute top-3 right-3 z-10"><span class="stock-dot"></span>${stockLabel}</span>
               ${p.imageUrl ? `
                 <img src="${this.escapeHtml(p.imageUrl)}" alt="${this.escapeHtml(p.name)}" class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                 <div class="absolute inset-0 w-full h-full hidden flex-col items-center justify-center text-slate-500 bg-navy-800 text-xs font-serif tracking-widest text-gold-400">
@@ -1021,34 +1055,36 @@ function applyTheme(theme) {
               `}
             </div>
 
-            <div class="p-4 flex flex-col flex-1 justify-between">
+            <div class="p-4 sm:p-5 flex flex-col flex-1 justify-between">
               <div>
-                <h3 class="font-bold text-sm text-slate-100 line-clamp-2 min-h-[2.5rem] mb-3 leading-snug" title="${this.escapeHtml(p.name)}">${this.escapeHtml(p.name)}</h3>
+                <h3 class="product-name font-bold text-slate-100 line-clamp-2 mb-3" title="${this.escapeHtml(p.name)}">${this.escapeHtml(p.name)}</h3>
 
-                <div class="bg-navy-800/80 border border-navy-border/60 rounded-lg p-2.5 mb-3 space-y-1 text-xs">
+                <div class="price-box">
                   ${isAdmin ? `
-                    <div class="flex justify-between text-slate-400">
+                    <div class="price-row">
                       <span>Purchase:</span>
-                      <span class="font-semibold text-slate-200">${formatMoney(purchase)}</span>
+                      <span class="price-val">${formatMoney(purchase)}</span>
                     </div>
-                    <div class="flex justify-between text-slate-400">
+                    <div class="price-row">
                       <span>Packaging:</span>
-                      <span class="font-semibold text-slate-200">${formatMoney(packaging)}</span>
+                      <span class="price-val">${formatMoney(packaging)}</span>
                     </div>
                   ` : ''}
-                  <div class="flex justify-between items-center ${isAdmin ? 'pt-1.5 border-t border-dashed border-navy-border/60' : ''}">
-                    <span class="font-semibold text-slate-300">Selling Price:</span>
-                    <span class="font-bold text-sm text-gold-400">${formatMoney(selling)}</span>
+                  <div class="price-row price-row-main ${isAdmin ? 'has-divider' : ''}">
+                    <span>Selling Price:</span>
+                    <span class="selling-price">${formatMoney(selling)}</span>
+                  </div>
+                  <div class="price-row">
+                    <span>Stock:</span>
+                    <span class="stock-inline ${stockClass}">${stockLabel.replace('Stock: ','').replace('Low Stock: ','')}</span>
                   </div>
                 </div>
 
                 ${isAdmin ? `
-                  <div class="flex justify-between items-center px-2.5 py-1.5 mb-3 bg-emerald-500/10 border border-emerald-500/20 rounded-md text-xs">
-                    <span class="text-slate-400">Profit/Unit:</span>
-                    <div class="flex items-center gap-1.5 font-bold text-emerald-400">
-                      <span>${formatMoney(unitProfit)}</span>
-                      <span class="px-1.5 py-0.2 rounded text-[10px] bg-emerald-500/20 text-emerald-300">${marginPct}%</span>
-                    </div>
+                  <div class="profit-strip ${profitClass}">
+                    <span class="profit-label">Profit / unit</span>
+                    <span class="profit-amount">${formatMoney(unitProfit)}</span>
+                    <span class="profit-pct">${marginPct}% profit</span>
                   </div>
                 ` : ''}
               </div>
@@ -1703,7 +1739,7 @@ function applyTheme(theme) {
           <td class="py-2.5 px-3">
             <div class="flex items-center justify-center gap-1">
               <button type="button" class="w-6 h-6 rounded bg-navy-700 hover:bg-navy-600 text-slate-200 border border-navy-border flex items-center justify-center text-xs font-bold cursor-pointer" onclick="App.adjustItemQty(${idx}, -1)">&minus;</button>
-              <input type="number" class="w-10 bg-navy-800 border border-navy-border rounded px-1 py-0.5 text-center text-xs text-slate-100 font-bold" value="${item.quantity}" min="1" onchange="App.setItemQty(${idx}, this.value)">
+              <input type="number" data-no-stepper="1" class="w-10 bg-navy-800 border border-navy-border rounded px-1 py-0.5 text-center text-xs text-slate-100 font-bold" value="${item.quantity}" min="1" onchange="App.setItemQty(${idx}, this.value)">
               <button type="button" class="w-6 h-6 rounded bg-navy-700 hover:bg-navy-600 text-slate-200 border border-navy-border flex items-center justify-center text-xs font-bold cursor-pointer" onclick="App.adjustItemQty(${idx}, 1)">&plus;</button>
             </div>
           </td>
@@ -1824,6 +1860,36 @@ function applyTheme(theme) {
       if (grandTotalDisplay) grandTotalDisplay.textContent = formatMoney(grandTotal);
       if (totalCostDisplay) totalCostDisplay.textContent = formatMoney(totalCost);
       if (netProfitDisplay) netProfitDisplay.textContent = formatMoney(netProfit);
+    },
+
+    /* Print Invoice button: prints the current form as an invoice preview.
+       Does NOT save the memo or change stock — use Save Memo for that.
+       After saving, reprint anytime from Order Memos. */
+    printCurrentMemo() {
+      const validItems = AppState.memoLineItems.filter(it => it.productId);
+      if (validItems.length === 0) {
+        showToast('Add at least one product first, then print the invoice.', 'warning');
+        return;
+      }
+      const isInsideDhaka = document.querySelector('input[name="deliveryZone"]:checked')?.value === 'inside';
+      const deliveryCharge = isInsideDhaka
+        ? Number(AppState.settings.delivery_inside_dhaka || 60)
+        : Number(AppState.settings.delivery_outside_dhaka || 130);
+      const discount = Math.max(0, Number(document.getElementById('memoDiscountInput').value) || 0);
+      const subtotal = validItems.reduce((sum, it) => sum + (Number(it.totalPrice) || 0), 0);
+      this.printMemoObject({
+        memoId: document.getElementById('generatedMemoIdDisplay').textContent.trim(),
+        date: new Date().toISOString(),
+        customerName: document.getElementById('memoCustomerName').value.trim() || 'Customer',
+        customerPhone: document.getElementById('memoCustomerPhone').value.trim() || 'N/A',
+        deliveryAddress: document.getElementById('memoCustomerAddress').value.trim() || '—',
+        deliveryZone: isInsideDhaka ? 'Inside Dhaka' : 'Outside Dhaka',
+        deliveryCharge, discount, subtotal,
+        grandTotal: Math.max(0, (subtotal + deliveryCharge) - discount),
+        status: 'Pending',
+        createdBy: AppState.currentUser ? AppState.currentUser.name : 'Sales Staff',
+        items: JSON.parse(JSON.stringify(validItems))
+      });
     },
 
     async submitMemo(shouldPrint = false) {
@@ -2198,7 +2264,7 @@ function applyTheme(theme) {
 
       const shopName = Branding.getName();
       const shopLogo = Branding.getLogo();
-      const shopPhone = AppState.settings.shop_phone || '+880 1711-000000';
+      const shopPhone = formatBdPhone(AppState.settings.shop_phone);
       const shopAddress = AppState.settings.shop_address || 'Dhaka, Bangladesh';
       const footerNote = AppState.settings.invoice_footer_note || `Thank you for shopping with ${shopName}!`;
 
@@ -2293,7 +2359,10 @@ function applyTheme(theme) {
       `;
 
       // Pre-load check: ensure logo finishes loading before triggering window.print()
+      let printed = false;
       const triggerPrint = () => {
+        if (printed) return;
+        printed = true;
         window.print();
       };
 
@@ -2648,7 +2717,7 @@ function applyTheme(theme) {
       if (prefixInput) prefixInput.value = s.memo_prefix || 'AM';
       if (websiteNameInput) websiteNameInput.value = Branding.getName();
       if (shopNameInput) shopNameInput.value = Branding.getName();
-      if (phoneInput) phoneInput.value = s.shop_phone || '+880 1711-000000';
+      if (phoneInput) phoneInput.value = formatBdPhone(s.shop_phone);
       if (addrInput) addrInput.value = s.shop_address || 'Gulshan 2, Dhaka';
       if (footerInput) footerInput.value = s.invoice_footer_note || '';
 
@@ -2890,7 +2959,7 @@ function applyTheme(theme) {
       s.shop_name = (websiteNameInput && websiteNameInput.value.trim())
         ? websiteNameInput.value.trim()
         : document.getElementById('settingShopName').value.trim();
-      s.shop_phone = document.getElementById('settingShopPhone').value.trim();
+      s.shop_phone = formatBdPhone(document.getElementById('settingShopPhone').value.trim());
       s.shop_address = document.getElementById('settingShopAddress').value.trim();
       s.invoice_footer_note = document.getElementById('settingInvoiceFooter').value.trim();
       Storage.save();
@@ -3091,6 +3160,51 @@ function applyTheme(theme) {
         .replace(/'/g, '&#039;');
     }
   };
+
+
+  /* ---- Number inputs: replace ugly native spinners with big +/- steppers.
+     Wraps every input[type=number] (including dynamically rendered ones via
+     MutationObserver) in .num-stepper with large tap targets. Fires the
+     same input/change events typing would, so existing oninput handlers
+     (discount totals, qty, profit preview) keep working. ---- */
+  function enhanceNumberInputs(root) {
+    (root || document).querySelectorAll('input[type="number"]:not([data-stepper]):not([data-no-stepper])').forEach(input => {
+      if (input.closest('.num-stepper')) { input.dataset.stepper = '1'; return; }
+      input.dataset.stepper = '1';
+      const wrap = document.createElement('span');
+      wrap.className = 'num-stepper' + (input.classList.contains('w-10') || input.classList.contains('w-16') ? ' num-stepper-compact' : '');
+      input.parentNode.insertBefore(wrap, input);
+      const mkBtn = (label, dir) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'num-step-btn';
+        b.textContent = label;
+        b.setAttribute('aria-label', dir > 0 ? 'Increase value' : 'Decrease value');
+        b.addEventListener('click', () => {
+          const step = parseFloat(input.step) > 0 ? parseFloat(input.step) : 1;
+          const min = input.min !== '' ? parseFloat(input.min) : -Infinity;
+          const max = input.max !== '' ? parseFloat(input.max) : Infinity;
+          let val = (parseFloat(input.value) || 0) + dir * step;
+          val = Math.min(max, Math.max(min, Math.round(val * 100) / 100));
+          input.value = val;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        return b;
+      };
+      wrap.appendChild(mkBtn('\u2212', -1));
+      wrap.appendChild(input);
+      wrap.appendChild(mkBtn('+', 1));
+    });
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    enhanceNumberInputs(document);
+    new MutationObserver(muts => {
+      muts.forEach(m => m.addedNodes.forEach(n => {
+        if (n.nodeType === 1) enhanceNumberInputs(n.parentNode || document);
+      }));
+    }).observe(document.body, { childList: true, subtree: true });
+  });
 
   // Bootstrap when DOM ready
   document.addEventListener('DOMContentLoaded', () => {

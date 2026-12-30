@@ -847,3 +847,141 @@ html[data-mode="dark"] select {
 .app-main table select, .app-main td select { padding-right: 2.4rem !important; }
 input[placeholder^="Search"] { padding-left: 2.9rem !important; }
 .app-main td.font-mono, .app-main td .font-mono { white-space: nowrap; }
+
+/* =====================================================================
+   Scale-down + mobile accuracy pass (2026-12-31)
+   Base 17.5px felt zoomed-in; 16.25px + tighter spacing fits more like
+   a normal admin panel while staying readable (eye problem: no tiny
+   text, badges/profit stay clear, tap targets stay >= 44px).
+   ===================================================================== */
+html { font-size: 16.25px; }
+body { line-height: 1.5; overflow-x: clip; }
+.app-main { padding: 1.15rem 0.9rem 2.6rem !important; }
+@media (min-width: 640px) { .app-main { padding: 1.6rem 1.6rem 3rem !important; } }
+.page-title { font-size: 1.7rem !important; padding-bottom: 0.45rem; }
+.tab-pane h3.font-serif { font-size: 1.18rem !important; }
+.app-header { padding-top: 0.55rem !important; padding-bottom: 0.55rem !important; }
+#headerLogoImg { width: 2.6rem !important; height: 2.6rem !important; border-radius: 12px !important; }
+#headerBrandTitle { font-size: 1.18rem !important; }
+.app-nav { padding-top: 0.4rem; padding-bottom: 0.4rem; top: 3.95rem; }
+.nav-tab-btn { padding: 0.55rem 1rem !important; font-size: 0.94rem !important; min-height: 2.75rem; }
+.kpi-card { padding: 1.15rem 1.25rem !important; border-radius: 18px !important; }
+#kpiTotalProducts, #kpiTotalMemos, #kpiTotalSales, #kpiTotalProfit { font-size: 1.95rem !important; }
+.kpi-card .w-9.h-9 { width: 2.6rem !important; height: 2.6rem !important; border-radius: 14px !important; }
+.dash-hero { padding: 1.25rem 1.4rem; margin-bottom: 1.15rem; border-radius: 20px; }
+.dash-hero-welcome { font-size: 1.4rem; }
+.dash-hero-sub { font-size: 0.95rem; }
+.app-main div.shadow-card, .product-card, .category-card { border-radius: 16px !important; }
+.app-main thead th { padding: 0.75rem 0.9rem !important; }
+.app-main tbody td { padding: 0.72rem 0.9rem !important; }
+.app-main input:not([type="color"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.app-main select, .modal-overlay input:not([type="color"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.modal-overlay select, .login-card input, select {
+  min-height: 2.85rem;
+}
+.app-main textarea, .modal-overlay textarea { min-height: 4.6rem; }
+.login-card { padding: 1.9rem 1.7rem !important; }
+#loginLogoImg { width: 5.6rem !important; height: 5.6rem !important; }
+#loginBrandTitle { font-size: 1.6rem !important; }
+.product-card .pt-\[75\%\] { padding-top: 62% !important; }
+.product-name { font-size: 1.02rem !important; min-height: 0; }
+.price-box { padding: 0.7rem 0.9rem; gap: 0.38rem; }
+.price-row { flex-wrap: nowrap; font-size: 0.95rem; }
+.price-row > span:first-child { white-space: nowrap; }
+.selling-price { font-size: 1.18rem; white-space: nowrap; }
+.profit-strip { padding: 0.65rem 0.9rem; }
+.vendor-row .vendor-name { text-align: right; overflow-wrap: anywhere; }
+.vendor-phone { color: rgb(var(--theme-primary-rgb)); font-weight: 700; text-decoration: none; }
+html[data-mode="dark"] .vendor-phone { color: #5EEAD4; }
+
+/* Search inputs: icon must never cover placeholder text.
+   Specificity must beat the generic form-input padding shorthand. */
+.app-main input[placeholder^="Search"], .modal-overlay input[placeholder^="Search"],
+input[placeholder^="Search"] { padding-left: 2.85rem !important; }
+
+/* Delivery zone toggle: two clear side-by-side options, one line each */
+.zone-grid .zone-option-card { padding: 0.85rem 0.95rem !important; min-height: 4.4rem; min-width: 0; }
+.zone-grid .zone-option-card h4 { white-space: nowrap; font-size: 0.98rem !important; }
+.zone-grid .zone-option-card.selected {
+  border: 2.5px solid rgb(var(--theme-primary-rgb)) !important;
+  background: color-mix(in srgb, rgb(var(--theme-surface-rgb)) 72%, rgb(var(--theme-primary-rgb))) !important;
+  box-shadow: 0 8px 20px -10px rgb(var(--theme-primary-rgb) / 0.8) !important;
+}
+html[data-mode="dark"] .zone-grid .zone-option-card.selected {
+  background: rgb(var(--theme-primary-rgb) / 0.32) !important;
+}
+
+/* Tables scroll cleanly inside their card on small screens */
+.app-main .overflow-x-auto { max-width: 100%; -webkit-overflow-scrolling: touch; }
+@media (max-width: 767px) {
+  .app-main table { min-width: 38rem; }
+  .app-main tbody td, .app-main thead th { white-space: nowrap; }
+}
+
+/* Modals always fit the phone screen */
+.modal-overlay { padding: 0.75rem !important; }
+.modal-overlay > div { max-width: 100% !important; max-height: 94dvh; overflow-y: auto; }
+
+/* Tap targets >= 44px */
+.cat-pill { min-height: 2.75rem; display: inline-flex; align-items: center; }
+.app-main button, .modal-overlay button { min-height: 2.75rem; }
+.num-stepper button { min-width: 2.75rem; min-height: 2.85rem; }
+
+/* ---------- Phone layout (<=640px) ---------- */
+@media (max-width: 640px) {
+  .app-header { position: static !important; flex-wrap: wrap; row-gap: 0.55rem; padding-left: 0.85rem !important; padding-right: 0.85rem !important; }
+  .app-header > div:last-child { flex-wrap: wrap; width: 100%; gap: 0.45rem !important; }
+  #connectionStatusPill { order: 1; }
+  .app-header .mode-toggle-btn { order: 2; margin-left: auto; }
+  .app-header > div:last-child > button:not(.mode-toggle-btn) { order: 3; flex: 1 1 0; justify-content: center; min-height: 2.75rem; }
+  #connectionStatusText { white-space: nowrap; }
+  .app-nav { top: 0; padding-left: 0.6rem; padding-right: 0.6rem; }
+  .nav-tab-btn { padding: 0.55rem 0.85rem !important; }
+  .page-title { font-size: 1.45rem !important; }
+  .dash-hero { padding: 1.05rem 1.1rem; }
+  .dash-hero-welcome { font-size: 1.18rem; }
+  .login-card { padding: 1.6rem 1.25rem !important; border-radius: 22px !important; }
+  #loginScreenView { padding: 0.85rem; }
+  .modal-overlay > div .p-6 { padding: 1.1rem !important; }
+  .zone-grid .zone-option-card h4 { font-size: 0.94rem !important; }
+  input, select, textarea { font-size: 1rem !important; } /* stops iOS zoom-on-focus */
+}
+/* ID selectors: generic input shorthand has higher specificity than
+   attribute rules, so search padding must be pinned by ID. */
+#memoSearchInput, #productSearchInput, #memoProductSearchInput {
+  padding-left: 2.85rem !important;
+}
+
+/* ---- Form density: compact inputs, integrated steppers (mobile) ---- */
+.modal-overlay > div { width: min(32rem, 100%); }
+.modal-overlay .p-6 { padding: 1.1rem 1.15rem !important; }
+.modal-overlay .space-y-4 > * + * { margin-top: 0.85rem !important; }
+.modal-overlay input:not([type="color"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.modal-overlay select {
+  min-height: 2.75rem !important; padding-top: 0.55rem !important; padding-bottom: 0.55rem !important;
+  width: 100%; min-width: 0;
+}
+.modal-overlay .grid { min-width: 0; }
+.modal-overlay .grid > div { min-width: 0; }
+#prodImagePreviewContainer { height: 7.5rem !important; }
+.num-stepper { gap: 0.3rem; max-width: 100%; }
+.num-stepper > input[type="number"] {
+  min-width: 4.2rem; width: 5.4rem; min-height: 2.75rem !important;
+  padding: 0.5rem 0.4rem !important; font-size: 1rem !important;
+}
+.num-step-btn {
+  width: 2.75rem; min-height: 2.75rem; font-size: 1.25rem; border-radius: 12px;
+}
+.modal-overlay .num-stepper { display: flex; width: 100%; }
+.modal-overlay .num-stepper > input[type="number"] { flex: 1; width: auto; min-width: 0; }
+@media (max-width: 640px) {
+  .modal-overlay { padding: 0.6rem !important; align-items: flex-start !important; }
+  .modal-overlay > div { margin-top: 0.4rem; }
+  .modal-overlay .grid.grid-cols-1 { gap: 0.85rem !important; }
+  #prodImagePreviewContainer { height: 6.5rem !important; }
+  .app-main input:not([type="color"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .app-main select { min-height: 2.75rem; }
+}
+/* Modal card had 1.8rem padding PLUS inner p-6 — double inset squeezed
+   fields on phones. Header/body/footer carry their own padding. */
+.modal-overlay > div { padding: 0 !important; border-radius: 18px !important; }

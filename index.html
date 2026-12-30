@@ -36,7 +36,7 @@
         });
       } catch (e) {}
     </script>
-    <link rel="stylesheet" href="dist/output.css?v=20261231c" />
+    <link rel="stylesheet" href="dist/output.css?v=20261231d" />
     <link rel="icon" href="src/Image/Logo.png" />
   </head>
   <body
@@ -835,7 +835,7 @@
 
             <div class="admin-only product-filter-vendor w-full sm:w-56">
               <label class="sr-only" for="productVendorFilter">Filter by vendor</label>
-              <select id="productVendorFilter" onchange="App.filterProductsByVendor(this.value)" class="w-full">
+              <select id="productVendorFilter" data-custom-dropdown onchange="App.filterProductsByVendor(this.value)" class="w-full">
                 <option value="all">All Vendors</option>
               </select>
             </div>
@@ -1446,7 +1446,7 @@
 
             <div>
               <select
-                id="memoStatusFilter"
+                id="memoStatusFilter" data-custom-dropdown
                 onchange="App.handleMemoSearch()"
                 class="bg-navy-700 border border-navy-border focus:border-gold-500 rounded-lg px-3 py-2 text-slate-100 text-sm focus:outline-none transition-all cursor-pointer"
                 style="background-color: var(--theme-surface); color-scheme: light"
@@ -2802,9 +2802,12 @@ Thank you for your patronage with ANZA MART. Please check your items in front of
       </div>
     </div>
 
+    <!-- Toast notifications (showToast in script.js) -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 max-w-sm w-[calc(100vw-2.5rem)] pointer-events-none"></div>
+
     <!-- Print-only invoice area (filled by App.printMemoObject) -->
     <div id="printInvoiceArea" class="hidden"></div>
 
-    <script type="module" src="script.js?v=20261231c"></script>
+    <script type="module" src="script.js?v=20261231d"></script>
   </body>
 </html>

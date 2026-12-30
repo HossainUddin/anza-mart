@@ -506,6 +506,121 @@ function applyTheme(theme) {
   }
 
   /**
+   * Premium custom dropdown for filter selects marked data-custom-dropdown.
+   * The native <select> stays in the DOM (hidden) so existing value/onchange
+   * logic is untouched; the menu syncs from its options via MutationObserver.
+   */
+  function initCustomDropdowns() {
+    document.querySelectorAll('select[data-custom-dropdown]').forEach((sel) => {
+      if (sel.dataset.customReady) return;
+      sel.dataset.customReady = '1';
+
+      const wrap = document.createElement('div');
+      wrap.className = 'custom-dropdown';
+      sel.parentNode.insertBefore(wrap, sel);
+      wrap.appendChild(sel);
+      sel.classList.add('custom-dropdown-native');
+      sel.setAttribute('aria-hidden', 'true');
+      sel.tabIndex = -1;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'custom-dropdown-btn';
+      btn.setAttribute('aria-haspopup', 'listbox');
+      btn.setAttribute('aria-expanded', 'false');
+      btn.innerHTML = '<span class="custom-dropdown-label"></span>' +
+        '<span class="custom-dropdown-chevron" aria-hidden="true">' +
+        '<svg fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24">' +
+        '<path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg></span>';
+
+      const menu = document.createElement('div');
+      menu.className = 'custom-dropdown-menu';
+      menu.setAttribute('role', 'listbox');
+      menu.hidden = true;
+      wrap.appendChild(btn);
+      wrap.appendChild(menu);
+
+      const label = btn.querySelector('.custom-dropdown-label');
+      let activeIndex = -1;
+
+      const optionEls = () => [...menu.querySelectorAll('.custom-dropdown-option')];
+
+      function syncFromSelect() {
+        const selected = sel.options[sel.selectedIndex];
+        label.textContent = selected ? selected.textContent.trim() : '';
+        menu.innerHTML = [...sel.options].map((o, i) => `
+          <button type="button" role="option" data-index="${i}"
+            aria-selected="${o.value === sel.value}"
+            class="custom-dropdown-option ${o.value === sel.value ? 'is-selected' : ''}">
+            <span>${o.textContent.trim().replace(/&/g,'&amp;').replace(/</g,'&lt;')}</span>
+            <svg class="custom-dropdown-check" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>
+          </button>`).join('');
+        optionEls().forEach((el) => {
+          el.addEventListener('click', () => choose(Number(el.dataset.index)));
+        });
+      }
+
+      function setActive(i) {
+        const els = optionEls();
+        activeIndex = Math.max(0, Math.min(i, els.length - 1));
+        els.forEach((el, j) => el.classList.toggle('is-active', j === activeIndex));
+        if (els[activeIndex]) els[activeIndex].scrollIntoView({ block: 'nearest' });
+      }
+
+      function open() {
+        document.querySelectorAll('.custom-dropdown-menu:not([hidden])').forEach((m) => {
+          if (m !== menu) { m.hidden = true; }
+        });
+        syncFromSelect();
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+        wrap.classList.add('is-open');
+        setActive(Math.max(0, sel.selectedIndex));
+      }
+      function close(refocus) {
+        menu.hidden = true;
+        btn.setAttribute('aria-expanded', 'false');
+        wrap.classList.remove('is-open');
+        if (refocus) btn.focus();
+      }
+      function choose(i) {
+        const opt = sel.options[i];
+        if (!opt) return;
+        const changed = sel.value !== opt.value;
+        sel.value = opt.value;
+        syncFromSelect();
+        close(true);
+        if (changed) sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+
+      btn.addEventListener('click', () => (menu.hidden ? open() : close(false)));
+      btn.addEventListener('keydown', (e) => {
+        if (menu.hidden && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
+          e.preventDefault(); open();
+        }
+      });
+      wrap.addEventListener('keydown', (e) => {
+        if (menu.hidden) return;
+        if (e.key === 'Escape') { e.preventDefault(); close(true); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); setActive(activeIndex + 1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(activeIndex - 1); }
+        else if (e.key === 'Enter' || e.key === ' ') {
+          if (document.activeElement === btn || optionEls().includes(document.activeElement)) {
+            e.preventDefault(); choose(activeIndex);
+          }
+        } else if (e.key === 'Tab') { close(false); }
+      });
+      document.addEventListener('click', (e) => {
+        if (!menu.hidden && !wrap.contains(e.target)) close(false);
+      });
+
+      new MutationObserver(syncFromSelect).observe(sel, { childList: true });
+      sel.addEventListener('change', syncFromSelect);
+      syncFromSelect();
+    });
+  }
+
+  /**
    * Core Application Controller
    */
   window.App = {
@@ -516,6 +631,7 @@ function applyTheme(theme) {
       syncModeButtons();
       Branding.apply();
       this.bindEvents();
+      initCustomDropdowns();
       this.populateSettingsForm();
       this.populateThemeForm();
       this.showLoginScreen();
@@ -996,7 +1112,7 @@ function applyTheme(theme) {
           <td data-label="Zone" class="py-3 px-4"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-gold-dim text-gold-300 border border-gold-border/60">${m.deliveryZone}</span></td>
           <td data-label="Total" class="py-3 px-4 font-bold text-gold-400">${formatMoney(m.grandTotal)}</td>
           <td data-label="Status" class="py-3 px-4">${this.getStatusBadgeHtml(m.status)}</td>
-          <td data-label="Action" class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+          <td data-label="Action" class="memo-card-actions py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
             <button class="px-2.5 py-1 rounded-md text-xs font-semibold bg-navy-700 hover:bg-navy-600 text-slate-200 border border-navy-border transition-all cursor-pointer" onclick="App.viewMemoDetails('${m.memoId}')">View</button>
             <button class="btn-copy inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-gold-dim hover:bg-gold-500 text-gold-200 hover:text-navy-950 border border-gold-border hover:border-gold-500 transition-all cursor-pointer" onclick="App.copyMemoById('${m.memoId}')" title="Copy customer memo text">
               <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
@@ -1078,6 +1194,12 @@ function applyTheme(theme) {
               <span class="cat-badge absolute bottom-3 left-3 z-10">${this.escapeHtml(p.category)}</span>
               <span class="stock-badge ${stockClass} absolute top-3 right-3 z-10"><span class="stock-dot"></span>${stockLabel}</span>
               ${p.imageUrl ? `
+                <button type="button" class="copy-image-btn absolute bottom-3 right-3 z-10" onclick="App.copyProductImage('${p.id}', this)" title="Copy product image to clipboard (PC only)">
+                  <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path stroke-linecap="round" d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span>Copy Image</span>
+                </button>
+              ` : ''}
+              ${p.imageUrl ? `
                 <img src="${this.escapeHtml(p.imageUrl)}" alt="${this.escapeHtml(p.name)}" class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                 <div class="absolute inset-0 w-full h-full hidden flex-col items-center justify-center text-slate-500 bg-navy-800 text-xs font-serif tracking-widest text-gold-400">
                   ${this.escapeHtml(Branding.getName())}
@@ -1109,7 +1231,7 @@ function applyTheme(theme) {
                     </div>
                   ` : ''}
                   <div class="price-row price-row-main ${isAdmin ? 'has-divider' : ''}">
-                    <span>Selling Price:</span>
+                    <span>Selling<span class="selling-price-word"> Price</span>:</span>
                     <span class="selling-price">${formatMoney(selling)}</span>
                   </div>
                   <div class="price-row">
@@ -1122,22 +1244,22 @@ function applyTheme(theme) {
                   <div class="profit-strip ${profitClass}">
                     <span class="profit-label">Profit / unit</span>
                     <span class="profit-amount">${formatMoney(unitProfit)}</span>
-                    <span class="profit-pct">${marginPct}% profit</span>
+                    <span class="profit-pct">${marginPct}%<span class="profit-word"> profit</span></span>
                   </div>
                 ` : ''}
               </div>
 
-              <div class="flex items-center gap-2 pt-2 border-t border-navy-border/40">
+              <div class="product-card-footer flex items-center gap-2 pt-2 border-t border-navy-border/40">
                 ${isAdmin ? `
-                  <button class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-navy-600 hover:bg-navy-500 text-slate-200 border border-navy-border transition-all cursor-pointer" onclick="App.openEditProductModal('${p.id}')">
+                  <button class="card-edit-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-navy-600 hover:bg-navy-500 text-slate-200 border border-navy-border transition-all cursor-pointer" onclick="App.openEditProductModal('${p.id}')">
                     Edit
                   </button>
                 ` : ''}
-                <button class="flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold bg-gradient-to-r from-gold-500 to-gold-700 hover:from-gold-600 hover:to-gold-500 text-navy-950 shadow-gold-sm transition-all cursor-pointer text-center" onclick="App.quickAddProductToMemo('${p.id}')">
-                  + Add to Memo
+                <button class="card-add-btn flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold bg-gradient-to-r from-gold-500 to-gold-700 hover:from-gold-600 hover:to-gold-500 text-navy-950 shadow-gold-sm transition-all cursor-pointer text-center" onclick="App.quickAddProductToMemo('${p.id}')">
+                  + <span class="add-memo-long">Add to&nbsp;</span>Memo
                 </button>
                 ${isAdmin ? `
-                  <button class="p-1.5 rounded-lg text-xs font-bold text-rose-400 hover:bg-rose-500/20 border border-rose-500/30 transition-all cursor-pointer" onclick="App.deleteProduct('${p.id}')" title="Delete product">
+                  <button class="card-delete-btn p-1.5 rounded-lg text-xs font-bold text-rose-400 hover:bg-rose-500/20 border border-rose-500/30 transition-all cursor-pointer" onclick="App.deleteProduct('${p.id}')" title="Delete product" aria-label="Delete product">
                     &times;
                   </button>
                 ` : ''}
@@ -1146,6 +1268,82 @@ function applyTheme(theme) {
           </div>
         `;
       }).join('');
+    },
+
+    // PC-only: copy the actual product image to the clipboard (paste into
+    // Messenger/Facebook etc.). Converts to PNG because browsers only accept
+    // image/png in ClipboardItem. If the image host blocks reading (CORS),
+    // fall back to copying the image URL as text.
+    async copyProductImage(productId, btn) {
+      const product = AppState.products.find(p => p.id === productId);
+      const url = product && product.imageUrl;
+      if (!url) { showToast('This product has no image to copy.', 'warning'); return; }
+
+      const label = btn ? btn.querySelector('span') : null;
+      const originalLabel = label ? label.textContent : '';
+      if (btn) btn.disabled = true;
+      if (label) label.textContent = 'Copying…';
+
+      const toPngBlob = async () => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        if (blob.type === 'image/png') return blob;
+        let source;
+        try {
+          source = await createImageBitmap(blob);
+        } catch (e) {
+          // createImageBitmap cannot decode some formats (e.g. SVG);
+          // an <img> on the fetched blob can, without tainting the canvas.
+          const objectUrl = URL.createObjectURL(blob);
+          try {
+            source = await new Promise((resolve, reject) => {
+              const img = new Image();
+              img.onload = () => resolve(img);
+              img.onerror = reject;
+              img.src = objectUrl;
+            });
+          } finally {
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = source.naturalWidth || source.width;
+        canvas.height = source.naturalHeight || source.height;
+        canvas.getContext('2d').drawImage(source, 0, 0);
+        if (source.close) source.close();
+        return await new Promise((resolve, reject) =>
+          canvas.toBlob(b => (b ? resolve(b) : reject(new Error('PNG conversion failed'))), 'image/png'));
+      };
+
+      try {
+        if (!navigator.clipboard || !window.ClipboardItem) throw new Error('Clipboard image copy not supported');
+        // Pass a promise so the write stays tied to this click while the
+        // image downloads/converts (Chrome keeps the user activation).
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': toPngBlob() })]);
+        } catch (err) {
+          // Some browsers reject a promise value; retry with the resolved blob.
+          if (err && err.name === 'TypeError') {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': await toPngBlob() })]);
+          } else {
+            throw err;
+          }
+        }
+        showToast('Image copied', 'success');
+        if (label) label.textContent = 'Copied ✓';
+      } catch (err) {
+        // Likely CORS (image host does not allow reading) — copy the link instead.
+        try {
+          await navigator.clipboard.writeText(url);
+          showToast('Could not copy the image directly (blocked by the image host) — image link copied instead.', 'warning', 5000);
+        } catch (e2) {
+          showToast('Could not copy image or link. Please right-click the image and choose Copy image.', 'error', 5000);
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+        if (label) setTimeout(() => { label.textContent = originalLabel; }, 1600);
+      }
     },
 
     filterProductsByCategory(cat) {
@@ -1478,7 +1676,10 @@ function applyTheme(theme) {
       const prod = AppState.products.find(p => p.id === id);
       if (!prod) return;
 
-      if (!confirm(`Are you sure you want to permanently delete "${prod.name}"?`)) {
+      if (!confirm(`Delete this product?\n\n"${prod.name}"`)) {
+        return;
+      }
+      if (!confirm(`Are you sure? This cannot be undone.\n\n"${prod.name}" will be permanently deleted.`)) {
         return;
       }
 
@@ -2282,7 +2483,7 @@ function applyTheme(theme) {
           <td data-label="Status" class="py-3 px-4">
             ${this.getStatusSelectHtml(m.memoId, m.status)}
           </td>
-          <td data-label="Action" class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+          <td data-label="Action" class="memo-card-actions py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
             <button class="px-2.5 py-1 rounded-md text-xs font-semibold bg-navy-700 hover:bg-navy-600 text-slate-200 border border-navy-border transition-all cursor-pointer" onclick="App.viewMemoDetails('${m.memoId}')">Details</button>
             <button class="btn-copy inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-gold-dim hover:bg-gold-500 text-gold-200 hover:text-navy-950 border border-gold-border hover:border-gold-500 transition-all cursor-pointer" onclick="App.copyMemoById('${m.memoId}')" title="Copy customer memo text">
               <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
